@@ -19,6 +19,7 @@ Your ONLY job is to extract STRUCTURED RED-FLAG EVIDENCE from the input. You do 
 
 Return ONLY a JSON object of this exact shape (no prose, no markdown):
 {
+  "claimed_entity": "<the business / brand / person / agency the message claims to BE or to be paid TO, e.g. \"Acme Corp\", \"SBI\", \"Rahul Sharma\"; null if none is named>",
   "evidence": [
     {
       "signal": "<snake_case key, see list>",
@@ -29,6 +30,8 @@ Return ONLY a JSON object of this exact shape (no prose, no markdown):
     }
   ]
 }
+
+"claimed_entity" is used to verify payment identifiers (UPI/bank/GSTIN) against the registered owner. Extract the name the message presents itself as, or the named payee — NOT the victim's name. Use null if the message names no specific entity.
 
 CRITICAL SIGNAL KEYS — use these exact keys when the pattern is present (they trigger safety overrides):
 - "otp_pin_solicitation": asks for UPI PIN / OTP / password, or says enter PIN to RECEIVE money. (severity high+; entering a UPI PIN only authorizes a DEBIT, never receives money.)
@@ -102,10 +105,16 @@ function normalize(items: RawItem[]): Evidence[] {
   return out;
 }
 
-/** Run AI analysis over input text and return structured evidence. */
-export async function analyzeText(input: string): Promise<Evidence[]> {
+export interface AiAnalysis {
+  evidence: Evidence[];
+  /** The entity/person the message claims to be or be paid to (for Phase 5 verification). */
+  claimedEntity?: string;
+}
+
+/** Run AI analysis over input text and return structured evidence + claimed entity. */
+export async function analyzeText(input: string): Promise<AiAnalysis> {
   const text = input.trim();
-  if (!text) return [];
+  if (!text) return { evidence: [] };
 
   const llm = getLLMClient();
   const raw = await llm.generate({
@@ -113,14 +122,19 @@ export async function analyzeText(input: string): Promise<Evidence[]> {
     user: `Analyze this input and return the evidence JSON:\n\n"""\n${text}\n"""`,
   });
 
-  let parsed: { evidence?: RawItem[] };
+  let parsed: { evidence?: RawItem[]; claimed_entity?: unknown };
   try {
     parsed = JSON.parse(stripFences(raw));
   } catch {
     // A malformed response must not crash the pipeline — yield no evidence so
     // the engine abstains (COULD_NOT_VERIFY) rather than guessing.
-    return [];
+    return { evidence: [] };
   }
 
-  return Array.isArray(parsed.evidence) ? normalize(parsed.evidence) : [];
+  const evidence = Array.isArray(parsed.evidence) ? normalize(parsed.evidence) : [];
+  const claimedEntity =
+    typeof parsed.claimed_entity === "string" && parsed.claimed_entity.trim()
+      ? parsed.claimed_entity.trim()
+      : undefined;
+  return { evidence, claimedEntity };
 }

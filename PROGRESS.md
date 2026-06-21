@@ -9,20 +9,20 @@
 ## 🎯 CURRENT STATUS
 
 - **Project:** ScamCheck India
-- **Current phase:** ✅ Phases 1–4 all **COMPLETE** (Phase 4 logic done + tested; live reputation providers await API keys — see blocker). ▶️ Next: Phase 5 — India verification layer (the moat).
-- **Overall progress:** text/screenshot/link → AI + link/domain evidence → Verdict Engine → result pipeline works E2E. 50 passing tests. Link checker runs 6 providers in parallel with graceful degradation.
-- **Last updated:** 2026-06-21 (session 5) — Founder added link reputation keys; **live-verified** Phase-4 acceptance: known phishing URL → HIGH_RISK with VirusTotal + Safe Browsing critical reasons (4 providers ran live). Keys blocker resolved. Next: Phase 5.
+- **Current phase:** ✅ Phases 1–5 all **COMPLETE**. ▶️ Next: Phase 6 — Verdict UI + "What to do now" playbook.
+- **Overall progress:** text/screenshot/link → AI + link/domain + (paid) India verification evidence → Verdict Engine → result. **74 passing tests.** Pipeline runs free-path checkers in parallel; paid India-verification cost-gated.
+- **Last updated:** 2026-06-21 (session 6) — Built Phase 5 India verification (UPI/bank/GSTIN via Razorpay/Cashfree), cost-gated to paid tier, graceful degradation. 24 new tests (74 total). Live-verified cost-gating (free → no API call) + graceful skip (paid → Razorpay VPA feature not activated → skipped cleanly). NPCI blocker resolved.
 
 ## ▶️ NEXT ACTION (start here)
 
-**Begin Phase 5 — India verification layer (the moat)** (see BUILD_PLAN.md). Build `app/src/checkers/payment.ts`:
-1. UPI VPA name-match + bank registered-name match + GSTIN (via Razorpay/Cashfree).
-2. **COST-GATE behind paid tier / rate limits** (CLAUDE.md #6) — never on the unbounded free path.
-3. **Resolve the NPCI VPA-validation dependency FIRST** (see blockers) before building VPA flows.
-4. Normalize into `Evidence` (source `payment`): registered-name ≠ claimed entity = `critical`; verified match = strong `positive`.
-**Done when:** a UPI ID whose registered name ≠ claimed company name is flagged HIGH_RISK with the mismatch shown.
+**Begin Phase 6 — Verdict UI + "What to do now" playbook** (see BUILD_PLAN.md):
+1. Result UI: verdict, reasons, disclaimers (the current page.tsx is a Phase-3 stopgap — make it the real result page).
+2. Response playbook from `docs/legal-and-remediation.md` (pre-loss vs post-loss branch; 1930 golden hour; NCRP; RBI CMS; Chakshu/Sanchar Saathi).
+3. English + Hindi.
+4. **Before building UI, read `/mnt/skills/public/frontend-design/SKILL.md` (or the project design skill).**
+**Done when:** a full check produces a clear result page + correct, sourced next-steps.
 
-> Phase-4 link reputation keys are now added and live-verified (VirusTotal + Safe Browsing + URLScan). URLhaus/PhishTank remain optional.
+> Optional Phase-5 follow-up (founder): to light up LIVE India verification — (a) request Razorpay **"Validate VPA"** feature activation (test keys returned HTTP 400 "URL not found" = feature not enabled), (b) add `CASHFREE_CLIENT_ID/SECRET` for GSTIN, (c) for bank penny-drop, activate RazorpayX (live, KYC) and set `RAZORPAYX_LIVE=true`. Code already supports all three; logic proven by tests.
 
 ## ✅ COMPLETED
 
@@ -48,16 +48,23 @@
   - Wired into `/api/check`: AI + link run in parallel; combined evidence → Verdict Engine.
   - **24 new unit tests (50 total, all pass)** incl. acceptance criteria through the real engine: VirusTotal-critical → HIGH_RISK; fresh brand-lookalike (single high) → CAUTION.
   - **Live-verified (session 5, keys now added):** known phishing URL `testsafebrowsing.appspot.com/s/phishing.html` → **HIGH_RISK** with sourced reasons — VirusTotal (12/92 malicious → critical) + Google Safe Browsing (social_engineering → critical); providers that ran live: virustotal, google_safe_browsing, urlscan, rdap_domain_age; urlhaus/phishtank skipped gracefully. Fresh brand-lookalike → CAUTION proven by deterministic unit test (RDAP live path confirmed running).
+- [x] **Phase 5 COMPLETE — India verification layer (the moat).**
+  - `app/src/checkers/identifiers.ts` — deterministic regex extraction of UPI VPA / GSTIN / IFSC / bank account (emails are NOT mistaken for UPI). AI module extended to also return `claimed_entity`.
+  - Pure core `app/src/checkers/payment/core.ts` — `normalizeName` (strips legal suffixes/honorifics), `compareNames` (fuzzy, bias-to-caution: needs ≥0.7 to call a match so we never falsely reassure), and evidence normalizers (UPI/bank mismatch = `critical` risk with BOTH names shown; clean match = strong `positive`; GSTIN invalid = `medium`, mismatch = `high`, verified match = `positive`).
+  - `app/src/checkers/payment.ts` — Razorpay UPI VPA validation, RazorpayX bank penny-drop (gated on `RAZORPAYX_LIVE`), Cashfree GSTIN. **COST-GATED**: zero paid calls unless `tier==="paid"`; plus a process-level rate limit (20/min). **Graceful degradation**: missing key / error / timeout → provider skipped, never fatal.
+  - Wired into `/api/check`: identifier extraction (free) + cost-gated `runPaymentChecks`; combined with AI+link evidence → Verdict Engine. Meta reports `identifiersFound`, `paymentCostGated`, `paymentProvidersRun/Skipped`, `claimedEntity`.
+  - **24 new tests (74 total, all pass)** incl. the acceptance criterion through the real engine (UPI registered-name ≠ claimed company → critical mismatch with both names → HIGH_RISK), a mocked-fetch integration test of the network wrapper, and cost-gate tests (free tier makes NO API call).
+  - **Live-verified:** free tier → `paymentCostGated:true`, zero providers ran (no paid call); paid tier → UPI validation attempted, Razorpay returned HTTP 400 (Validate-VPA feature not activated on the test account) → skipped gracefully, no crash. `claimedEntity` + UPI identifier extracted both times.
 
 ## 🚧 IN PROGRESS
 
-- (nothing — Phases 1–4 complete; Phase 5 not yet started)
+- (nothing — Phases 1–5 complete; Phase 6 not yet started)
 
 ## ⛔ BLOCKERS / OPEN DEPENDENCIES
 
 - **✅ RESOLVED (2026-06-21): Supabase project created + migrations applied.** Project ref `wtqyhsmoiugwkoplwlhp`, region `ap-south-1`. Note for future sessions: the working `DATABASE_URL` is the **transaction pooler** — host `aws-1-ap-south-1.pooler.supabase.com:6543`, user `postgres.<project-ref>` (NOT bare `postgres`), `prepare:false`. The legacy `db.<ref>.supabase.co` host does **not** resolve on IPv4 (`ENOTFOUND`).
 - **✅ RESOLVED (2026-06-21, session 5): Phase-4 link reputation keys added + live-verified.** `VIRUSTOTAL_API_KEY`, `GOOGLE_SAFE_BROWSING_KEY`, `URLSCAN_API_KEY` are set in `app/.env` and confirmed working (known phishing URL → HIGH_RISK live, see Completed). Still optional/unset: `ABUSECH_AUTH_KEY` (URLhaus — free key, keyless now 401) and `PHISHTANK_API_KEY` — both skip gracefully.
-- **NPCI UPI-Collect deprecation (28 Feb 2026):** confirm UPI VPA *validation-for-verification* is still available via Razorpay/Cashfree before building VPA-dependent flows. (Owner: founder. Status: open.)
+- **✅ RESOLVED (2026-06-21, session 6): NPCI UPI-Collect deprecation (28 Feb 2026).** Confirmed by founder: UPI VPA validation/resolution (which returns the registered name) remains available post-deprecation via Razorpay/Cashfree — it is independent of the deprecated P2M Collect flow. VPA-dependent verification built in Phase 5. (Operational note: Razorpay's "Validate VPA" API still needs per-account feature activation — test keys returned HTTP 400 until enabled.)
 - **Exact legal figures:** the source .docx lost some specific numbers in text extraction (RBI liability caps, BNS punishment terms). Pull exact values from the original before hard-coding them into the remediation copy.
 - **Lawyer consult:** one paid review of verdict wording, disclaimers, data/retention policy, and the remediation module — required before public launch.
 
@@ -76,6 +83,10 @@
 - 2026-06-21 (Phase 4): **No external dependencies for link checks** — all providers + a minimal public-suffix list + brand-lookalike heuristic are hand-rolled over `fetch`. A full PSL (e.g. `tldts`) and a smarter lookalike (homoglyph/Levenshtein) are Phase-9 hardening items. The current lookalike heuristic assumes a bare `brand.tld` SLD is the legit owner (imperfect; biases toward not over-flagging legit brand domains).
 - 2026-06-21 (Phase 4): **URLhaus/abuse.ch now requires a free Auth-Key** (keyless = HTTP 401). Added `ABUSECH_AUTH_KEY` support; skips cleanly when absent. URLScan is async → submit + bounded poll (≤5×3s); if not ready, emits nothing rather than blocking.
 - 2026-06-21 (Phase 4): **Checkers run in parallel and independently fault-tolerant.** Orchestrator uses `Promise.allSettled` for AI + link; if one checker fails the other still yields a verdict; only if BOTH fail do we return an error.
+- 2026-06-21 (Phase 5): **Identifiers extracted by regex, claimed entity by AI.** Strict formats (UPI/GSTIN/IFSC/account) are deterministic regex (`identifiers.ts`); the semantic "claimed entity" comes from the AI module (new `claimed_entity` field). Account numbers are only used when an IFSC is also present (avoids phone/amount false positives).
+- 2026-06-21 (Phase 5): **Name matching biases to caution.** `compareNames` requires similarity ≥ 0.7 to declare a match, because a false "match" would falsely reassure a victim (hard rule #2). Legal suffixes + honorifics (pvt/ltd/llp/corp/m-slash-s/etc.) are stripped before comparison.
+- 2026-06-21 (Phase 5): **India verification is hard cost-gated.** `runPaymentChecks` makes ZERO paid API calls unless `tier==="paid"` (plus a 20/min process rate limit) — CLAUDE.md #6. The `tier` flag on `/api/check` is provisional until Phase 8 wires real auth + rate limits.
+- 2026-06-21 (Phase 5): **Razorpay "Validate VPA" needs per-account activation** (test keys → HTTP 400 "URL not found" until enabled); **bank penny-drop** needs live KYC-activated RazorpayX (gated behind `RAZORPAYX_LIVE=true`); **GSTIN** via Cashfree. All degrade gracefully when unavailable.
 - 2024: Verification layer (UPI/bank name-match) **pulled into v1** (was v1.1) — it's the moat, shouldn't wait.
 - 2024: DPDP handled via **segregated storage** — ephemeral PII store + 1-year anonymized log store.
 - 2024: Verdict taxonomy fixed at **Safe / Caution / High Risk / Could Not Verify** (never "scam" about named parties).
@@ -83,6 +94,7 @@
 
 ## 📌 SESSION LOG (newest first — one line each)
 
+- Session 6 (2026-06-21): Built Phase 5 India verification (the moat) — identifier extraction + UPI/bank/GSTIN verifiers via Razorpay/Cashfree, cost-gated to paid tier, graceful degradation. 24 new tests (74 total). Live-verified cost-gating (free → no API call) + graceful skip (paid → Razorpay VPA feature not activated). NPCI blocker resolved. Next: Phase 6 UI + playbook.
 - Session 5 (2026-06-21): Founder added link reputation keys. Live-verified Phase-4 acceptance: known phishing URL → HIGH_RISK with VirusTotal + Safe Browsing critical reasons (4 providers ran live, urlhaus/phishtank skipped gracefully). Keys blocker resolved. Phase 5 still next.
 - Session 4 (2026-06-21): Built Phase 4 link/domain checker (6 providers, parallel, graceful degradation) + wired into orchestrator. 24 new unit tests (50 total pass). Live-verified URL extraction, parallel exec, graceful skips, RDAP. Build/tsc/eslint clean. Reputation providers need keys (blocker). Next: Phase 5 India verification.
 - Session 3 (2026-06-21): Built Phase 2 (Verdict Engine, 26 passing tests) + Phase 3 (provider-agnostic AI [OpenAI now], OCR.space, /api/check orchestrator, input UI). E2E-tested text + screenshot scams → correct HIGH_RISK + sourced reasons; benign → COULD_NOT_VERIFY. tsc + eslint clean. Next: Phase 4 link/domain checks.

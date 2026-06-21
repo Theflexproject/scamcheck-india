@@ -13,8 +13,10 @@
 import { analyzeText } from "@/checkers/ai";
 import { extractTextFromImage } from "@/checkers/ocr";
 import { runLinkChecksForInput } from "@/checkers/link";
+import { extractIdentifiers } from "@/checkers/identifiers";
+import { runPaymentChecks } from "@/checkers/payment";
 import { decideVerdict } from "@/verdict/engine";
-import type { InputType } from "@/lib/types";
+import type { InputType, Tier } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -25,6 +27,11 @@ interface CheckRequest {
   url?: string;
   /** base64 data URL for screenshots. */
   imageBase64?: string;
+  /**
+   * Billing tier. Paid unlocks the cost-gated India verification layer.
+   * NOTE: provisional — Phase 8 replaces this with real auth + rate limiting.
+   */
+  tier?: Tier;
 }
 
 export async function POST(request: Request) {
@@ -62,15 +69,17 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2) Run checkers in parallel. AI (text scam-taxonomy) + link/domain checks.
-    //    Each is independently fault-tolerant: a failure in one must not sink
-    //    the other (allSettled), so we still produce the best verdict we can.
+    // 2) Run free-path checkers in parallel: AI (scam-taxonomy) + link/domain.
+    //    Each is independently fault-tolerant (allSettled), so one failing does
+    //    not sink the other.
+    const tier: Tier = body.tier === "paid" ? "paid" : "free";
     const [aiSettled, linkSettled] = await Promise.allSettled([
       analyzeText(analyzedText),
       runLinkChecksForInput(analyzedText, type === "link" ? body.url : undefined),
     ]);
 
-    const aiEvidence = aiSettled.status === "fulfilled" ? aiSettled.value : [];
+    const ai = aiSettled.status === "fulfilled" ? aiSettled.value : null;
+    const aiEvidence = ai?.evidence ?? [];
     const link = linkSettled.status === "fulfilled" ? linkSettled.value : null;
     const linkEvidence = link?.evidence ?? [];
 
@@ -80,17 +89,37 @@ export async function POST(request: Request) {
       return Response.json({ error: `Check failed: ${reason}` }, { status: 502 });
     }
 
-    // 3) Verdict Engine decides on the combined evidence.
-    const result = decideVerdict([...aiEvidence, ...linkEvidence]);
+    // 3) India verification (paid, cost-gated). Identifier extraction is free;
+    //    the paid API calls happen only inside runPaymentChecks on the paid tier.
+    const identifiers = extractIdentifiers(analyzedText);
+    const payment = await runPaymentChecks({
+      identifiers,
+      claimedEntity: ai?.claimedEntity,
+      tier,
+    });
+
+    // 4) Verdict Engine decides on the combined evidence.
+    const result = decideVerdict([...aiEvidence, ...linkEvidence, ...payment.evidence]);
 
     return Response.json({
       ...result,
       meta: {
         inputType: type,
+        tier,
         extractedText,
+        claimedEntity: ai?.claimedEntity,
         urlsChecked: link?.urlsChecked ?? [],
         linkProvidersRun: link?.providersRun ?? [],
         linkProvidersSkipped: link?.providersSkipped ?? [],
+        identifiersFound: {
+          upi: identifiers.upiIds.length,
+          gstin: identifiers.gstins.length,
+          ifsc: identifiers.ifscCodes.length,
+          account: identifiers.accountNumbers.length,
+        },
+        paymentCostGated: payment.costGated || undefined,
+        paymentProvidersRun: payment.providersRun,
+        paymentProvidersSkipped: payment.providersSkipped,
         aiAnalysisFailed: aiSettled.status === "rejected" || undefined,
       },
     });
