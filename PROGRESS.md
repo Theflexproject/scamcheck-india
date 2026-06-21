@@ -9,20 +9,19 @@
 ## 🎯 CURRENT STATUS
 
 - **Project:** ScamCheck India
-- **Current phase:** ✅ Phases 1–5 all **COMPLETE**. ▶️ Next: Phase 6 — Verdict UI + "What to do now" playbook.
-- **Overall progress:** text/screenshot/link → AI + link/domain + (paid) India verification evidence → Verdict Engine → result. **74 passing tests.** Pipeline runs free-path checkers in parallel; paid India-verification cost-gated.
-- **Last updated:** 2026-06-21 (session 6) — Built Phase 5 India verification (UPI/bank/GSTIN via Razorpay/Cashfree), cost-gated to paid tier, graceful degradation. 24 new tests (74 total). Live-verified cost-gating (free → no API call) + graceful skip (paid → Razorpay VPA feature not activated → skipped cleanly). NPCI blocker resolved.
+- **Current phase:** ✅ Phases 1–6 all **COMPLETE**. ▶️ Next: Phase 7 — Scam database + user reports.
+- **Overall progress:** Full flow: input → AI + link + (paid) India verification → Verdict Engine → **accessible bilingual result page + sourced "what to do now" playbook**. 74 passing tests.
+- **Last updated:** 2026-06-21 (session 7) — Built Phase 6: accessible result UI (icon+text verdict badge, never colour-alone), reasons w/ citations, bilingual disclaimers, EN/HI toggle, and the "what to do now" playbook served from a maintained content register (pre-loss vs golden-hour branch; 1930/NCRP/bank/RBI CMS/Chakshu/Zero-FIR). tsc+eslint+build clean; homepage SSR + API contract verified.
 
 ## ▶️ NEXT ACTION (start here)
 
-**Begin Phase 6 — Verdict UI + "What to do now" playbook** (see BUILD_PLAN.md):
-1. Result UI: verdict, reasons, disclaimers (the current page.tsx is a Phase-3 stopgap — make it the real result page).
-2. Response playbook from `docs/legal-and-remediation.md` (pre-loss vs post-loss branch; 1930 golden hour; NCRP; RBI CMS; Chakshu/Sanchar Saathi).
-3. English + Hindi.
-4. **Before building UI, read `/mnt/skills/public/frontend-design/SKILL.md` (or the project design skill).**
-**Done when:** a full check produces a clear result page + correct, sourced next-steps.
+**Begin Phase 7 — Scam database + user reports** (see BUILD_PLAN.md):
+1. Log every check (anonymized) into the scam DB (`scam_reports` / `audit_logs`); cross-check new inputs (number/UPI/url/domain, hashed) against it → raise risk via a `scamdb`-source `Evidence` when previously reported.
+2. "Report a scam" flow + basic moderation/provenance (no unverified accusations against named parties; takedown path per `docs/legal-and-remediation.md` §B intermediary-liability).
+3. Wire scam-DB lookups into `/api/check` (the `scamdb` evidence source already exists in the enum).
+**Done when:** a previously-reported number/UPI/link raises the risk on a new check.
 
-> Optional Phase-5 follow-up (founder): to light up LIVE India verification — (a) request Razorpay **"Validate VPA"** feature activation (test keys returned HTTP 400 "URL not found" = feature not enabled), (b) add `CASHFREE_CLIENT_ID/SECRET` for GSTIN, (c) for bank penny-drop, activate RazorpayX (live, KYC) and set `RAZORPAYX_LIVE=true`. Code already supports all three; logic proven by tests.
+> Phase-5 live-API follow-up (founder, optional): request Razorpay "Validate VPA" activation; add `CASHFREE_CLIENT_ID/SECRET`; set `RAZORPAYX_LIVE=true` after RazorpayX KYC. Code already supports all three.
 
 ## ✅ COMPLETED
 
@@ -56,9 +55,16 @@
   - **24 new tests (74 total, all pass)** incl. the acceptance criterion through the real engine (UPI registered-name ≠ claimed company → critical mismatch with both names → HIGH_RISK), a mocked-fetch integration test of the network wrapper, and cost-gate tests (free tier makes NO API call).
   - **Live-verified:** free tier → `paymentCostGated:true`, zero providers ran (no paid call); paid tier → UPI validation attempted, Razorpay returned HTTP 400 (Validate-VPA feature not activated on the test account) → skipped gracefully, no crash. `claimedEntity` + UPI identifier extracted both times.
 
+- [x] **Phase 6 COMPLETE — Verdict UI + "What to do now" playbook.**
+  - Accessible **verdict badge** (`components/VerdictBadge.tsx`): distinct icon (shield/triangle/octagon/question) + bold text label + framing — never colour alone (WCAG 1.4.1); distinct shapes read in greyscale. `role="status"`.
+  - **Result view** (`components/ResultView.tsx`): verdict, reasons each with their source/citation, screenshot-text disclosure, and the standing disclaimers (always the "decision-support / not a law firm" line; SAFE & COULD_NOT_VERIFY also get "no warning sign ≠ safe") — rendered bilingually from i18n so they're always correct.
+  - **Response Playbook** (`components/Playbook.tsx`) served from a **maintained content register** (`playbook/register.ts`) — structured bilingual text + official source URL + last-verified date + owner; never model-generated at runtime. Branches on "already paid?": NOT-paid → prevention + Chakshu report; ALREADY-paid → golden-hour banner + 1930 (tappable `tel:`) → NCRP (not an FIR) → notify bank (RBI windows) → RBI CMS 14448 → Zero-FIR (BNSS §173/175). Each step carries source link + last-verified date.
+  - **Bilingual EN/HI** toggle (`lib/i18n.ts`); mobile-first (≥44px tap targets, `tel:` links, base-16 inputs); layout metadata/title/viewport fixed.
+  - Verified: `tsc` + `eslint` + `next build` clean; homepage SSRs with bilingual toggle; `/api/check` data contract intact. (Note: dynamic AI *reason* text stays in the AI's output language — English now; chrome/labels/disclaimers/playbook are fully bilingual.)
+
 ## 🚧 IN PROGRESS
 
-- (nothing — Phases 1–5 complete; Phase 6 not yet started)
+- (nothing — Phases 1–6 complete; Phase 7 not yet started)
 
 ## ⛔ BLOCKERS / OPEN DEPENDENCIES
 
@@ -87,6 +93,9 @@
 - 2026-06-21 (Phase 5): **Name matching biases to caution.** `compareNames` requires similarity ≥ 0.7 to declare a match, because a false "match" would falsely reassure a victim (hard rule #2). Legal suffixes + honorifics (pvt/ltd/llp/corp/m-slash-s/etc.) are stripped before comparison.
 - 2026-06-21 (Phase 5): **India verification is hard cost-gated.** `runPaymentChecks` makes ZERO paid API calls unless `tier==="paid"` (plus a 20/min process rate limit) — CLAUDE.md #6. The `tier` flag on `/api/check` is provisional until Phase 8 wires real auth + rate limits.
 - 2026-06-21 (Phase 5): **Razorpay "Validate VPA" needs per-account activation** (test keys → HTTP 400 "URL not found" until enabled); **bank penny-drop** needs live KYC-activated RazorpayX (gated behind `RAZORPAYX_LIVE=true`); **GSTIN** via Cashfree. All degrade gracefully when unavailable.
+- 2026-06-21 (Phase 6): **Remediation guidance served from a maintained content register** (`playbook/register.ts`), never model-generated at runtime — each step has official URL + last-verified date + owner (per legal-and-remediation §D). **last-verified dates are provisional (2026-06-21) pending the lawyer consult** (see blocker); re-verify on a 90-day cadence.
+- 2026-06-21 (Phase 6): **Accessibility — verdict never communicated by colour alone**: icon + distinct shape + text label (WCAG 1.4.1). Mobile-first tap targets ≥44px, `tel:` links for 1930/14448.
+- 2026-06-21 (Phase 6): **Bilingual scope** — UI chrome, verdict labels/framings, the fixed rulebook disclaimers, and the entire playbook are EN/HI. Dynamic AI *reason* text remains in the language the model produced (English now); translating dynamic reasons would mean prompting the AI per-locale (future).
 - 2024: Verification layer (UPI/bank name-match) **pulled into v1** (was v1.1) — it's the moat, shouldn't wait.
 - 2024: DPDP handled via **segregated storage** — ephemeral PII store + 1-year anonymized log store.
 - 2024: Verdict taxonomy fixed at **Safe / Caution / High Risk / Could Not Verify** (never "scam" about named parties).
@@ -94,6 +103,7 @@
 
 ## 📌 SESSION LOG (newest first — one line each)
 
+- Session 7 (2026-06-21): Built Phase 6 — accessible bilingual (EN/HI) result UI (icon+text verdict badge, reasons w/ citations, bilingual disclaimers) + "what to do now" playbook from a maintained content register (pre-loss vs golden-hour branch; 1930/NCRP/bank/RBI CMS/Zero-FIR, each with source + last-verified date). tsc+eslint+build clean; SSR + API contract verified. Next: Phase 7 scam DB + reports.
 - Session 6 (2026-06-21): Built Phase 5 India verification (the moat) — identifier extraction + UPI/bank/GSTIN verifiers via Razorpay/Cashfree, cost-gated to paid tier, graceful degradation. 24 new tests (74 total). Live-verified cost-gating (free → no API call) + graceful skip (paid → Razorpay VPA feature not activated). NPCI blocker resolved. Next: Phase 6 UI + playbook.
 - Session 5 (2026-06-21): Founder added link reputation keys. Live-verified Phase-4 acceptance: known phishing URL → HIGH_RISK with VirusTotal + Safe Browsing critical reasons (4 providers ran live, urlhaus/phishtank skipped gracefully). Keys blocker resolved. Phase 5 still next.
 - Session 4 (2026-06-21): Built Phase 4 link/domain checker (6 providers, parallel, graceful degradation) + wired into orchestrator. 24 new unit tests (50 total pass). Live-verified URL extraction, parallel exec, graceful skips, RDAP. Build/tsc/eslint clean. Reputation providers need keys (blocker). Next: Phase 5 India verification.
