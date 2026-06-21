@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Verdict } from "@/lib/types";
 import { type Locale, getStrings } from "@/lib/i18n";
 import ResultView, { type CheckResultData } from "@/components/ResultView";
+import ReportForm from "@/components/ReportForm";
 
 interface CheckResponse extends CheckResultData {
   verdict: Verdict;
@@ -134,6 +135,8 @@ export default function Home() {
       )}
 
       {result && <ResultView result={result} locale={locale} />}
+
+      <ReportForm locale={locale} />
     </main>
   );
 }

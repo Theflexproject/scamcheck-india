@@ -9,19 +9,20 @@
 ## 🎯 CURRENT STATUS
 
 - **Project:** ScamCheck India
-- **Current phase:** ✅ Phases 1–6 all **COMPLETE**. ▶️ Next: Phase 7 — Scam database + user reports.
-- **Overall progress:** Full flow: input → AI + link + (paid) India verification → Verdict Engine → **accessible bilingual result page + sourced "what to do now" playbook**. 74 passing tests.
-- **Last updated:** 2026-06-21 (session 7) — Built Phase 6: accessible result UI (icon+text verdict badge, never colour-alone), reasons w/ citations, bilingual disclaimers, EN/HI toggle, and the "what to do now" playbook served from a maintained content register (pre-loss vs golden-hour branch; 1930/NCRP/bank/RBI CMS/Chakshu/Zero-FIR). tsc+eslint+build clean; homepage SSR + API contract verified.
+- **Current phase:** ✅ Phases 1–7 all **COMPLETE**. ▶️ Next: Phase 8 — Compliance & accounts (auth, tiers, payments, DPDP).
+- **Overall progress:** Full flow: input → AI + link + (paid) India verification + scam-DB cross-check → Verdict Engine → accessible bilingual result + playbook. Compounding scam DB live. **94 passing tests.**
+- **Last updated:** 2026-06-21 (session 8) — Built Phase 7: scam DB cross-check + "report a scam"/dispute flows with hashed identifiers, corroboration-scaled severity, moderation/provenance, rate-limiting. Live-verified on Supabase: 1 report → CAUTION; 5 distinct reporters → corroborated → HIGH_RISK; dispute → down-weighted to CAUTION; same-reporter dedup.
 
 ## ▶️ NEXT ACTION (start here)
 
-**Begin Phase 7 — Scam database + user reports** (see BUILD_PLAN.md):
-1. Log every check (anonymized) into the scam DB (`scam_reports` / `audit_logs`); cross-check new inputs (number/UPI/url/domain, hashed) against it → raise risk via a `scamdb`-source `Evidence` when previously reported.
-2. "Report a scam" flow + basic moderation/provenance (no unverified accusations against named parties; takedown path per `docs/legal-and-remediation.md` §B intermediary-liability).
-3. Wire scam-DB lookups into `/api/check` (the `scamdb` evidence source already exists in the enum).
-**Done when:** a previously-reported number/UPI/link raises the risk on a new check.
+**Begin Phase 8 — Compliance & accounts** (see BUILD_PLAN.md):
+1. Auth (Supabase). Free vs paid tiers (replace the provisional `tier` body flag on `/api/check` with real auth — see Phase-5 note).
+2. Razorpay payments for deep checks (the cost-gated India verification).
+3. DPDP: itemized consent notice, privacy notice, segregated-storage retention jobs (purge `pii_blobs` past TTL; keep `audit_logs` ≥1yr), grievance-officer contact, 72-hr breach-report capability.
+**Done when:** consent + retention + payments work; data flows match the DPDP rules in CLAUDE.md.
 
-> Phase-5 live-API follow-up (founder, optional): request Razorpay "Validate VPA" activation; add `CASHFREE_CLIENT_ID/SECRET`; set `RAZORPAYX_LIVE=true` after RazorpayX KYC. Code already supports all three.
+> Phase-5 live-API follow-up (founder, optional): request Razorpay "Validate VPA" activation; add `CASHFREE_CLIENT_ID/SECRET`; set `RAZORPAYX_LIVE=true` after RazorpayX KYC.
+> Phase-7 prod note: set a real `SCAMDB_HASH_SECRET` (the identifier-hash pepper) before production — dev uses an insecure fallback.
 
 ## ✅ COMPLETED
 
@@ -62,9 +63,17 @@
   - **Bilingual EN/HI** toggle (`lib/i18n.ts`); mobile-first (≥44px tap targets, `tel:` links, base-16 inputs); layout metadata/title/viewport fixed.
   - Verified: `tsc` + `eslint` + `next build` clean; homepage SSRs with bilingual toggle; `/api/check` data contract intact. (Note: dynamic AI *reason* text stays in the AI's output language — English now; chrome/labels/disclaimers/playbook are fully bilingual.)
 
+- [x] **Phase 7 COMPLETE — Scam database + user reports.**
+  - **Hashing** (`lib/identifier-hash.ts`): normalize + HMAC-SHA256 (peppered `SCAMDB_HASH_SECRET`) for number/UPI/url/domain; reporter refs hashed too. **No raw PII in the scam store** (segregated-storage rule).
+  - **Schema:** new `scam_report_events` provenance table (hashed identifier + source + hashed reporter ref + note + ts); `moderation_state` enum → pending/**corroborated**/rejected; `report_source` enum (user / auto_high_risk_check / dispute). Migration `0001_*` generated + **applied to live Supabase**.
+  - **Pure core** (`checkers/scamdb/core.ts`): `collectScamIdentifiers` (phone/UPI/domain from text) + corroboration-scaled severity — 1=low, 2=medium, ≥3=high, **corroborated=critical**, disputed=low, rejected/removed=excluded. A single (or many) unverified report(s) on one identifier max out at `high` → CAUTION; only a `corroborated` entry reaches `critical` → HIGH_RISK.
+  - **Service** (`checkers/scamdb.ts`): `crossCheck` (emits `scamdb` evidence), `logCheckOutcome` (anonymized audit_logs always; HIGH_RISK auto-sightings as provenance-only — never move a verdict, no feedback loop), `submitReport` (per-reporter dedup, distinct-reporter corroboration, auto-corroborate at 5, 10/hr rate limit), `submitDispute` (takedown → status `disputed`, down-weighted pending review).
+  - **Routes:** `POST /api/report` + `POST /api/dispute` (acknowledge only — never expose counts or a public "X is a scammer" claim); cross-check + logging wired into `/api/check`. UI: bilingual `ReportForm` (report + dispute) on the page.
+  - **94 tests (20 new)** incl. anti-defamation invariant through the real engine. **Live-verified on Supabase:** 1 report→CAUTION; 5 distinct reporters→corroborated→HIGH_RISK (sourced reason); dispute→CAUTION; same-reporter dedup (`alreadyReported`).
+
 ## 🚧 IN PROGRESS
 
-- (nothing — Phases 1–6 complete; Phase 7 not yet started)
+- (nothing — Phases 1–7 complete; Phase 8 not yet started)
 
 ## ⛔ BLOCKERS / OPEN DEPENDENCIES
 
@@ -96,6 +105,10 @@
 - 2026-06-21 (Phase 6): **Remediation guidance served from a maintained content register** (`playbook/register.ts`), never model-generated at runtime — each step has official URL + last-verified date + owner (per legal-and-remediation §D). **last-verified dates are provisional (2026-06-21) pending the lawyer consult** (see blocker); re-verify on a 90-day cadence.
 - 2026-06-21 (Phase 6): **Accessibility — verdict never communicated by colour alone**: icon + distinct shape + text label (WCAG 1.4.1). Mobile-first tap targets ≥44px, `tel:` links for 1930/14448.
 - 2026-06-21 (Phase 6): **Bilingual scope** — UI chrome, verdict labels/framings, the fixed rulebook disclaimers, and the entire playbook are EN/HI. Dynamic AI *reason* text remains in the language the model produced (English now); translating dynamic reasons would mean prompting the AI per-locale (future).
+- 2026-06-21 (Phase 7): **Scam DB stores HASHED identifiers + hashed reporter refs only** (HMAC-SHA256 with `SCAMDB_HASH_SECRET` pepper) — no raw phone/UPI/URL/IP, satisfying segregated-storage/DPDP. Normalization centralized so equivalent values collide.
+- 2026-06-21 (Phase 7): **Verdict-moving risk comes only from human reports + corroboration, never from a single report and never from auto sightings.** Severity ladder caps a lone identifier at `high` (→ CAUTION); only `corroborated` (≥5 distinct human reporters, or admin) reaches `critical` (→ HIGH_RISK). Defends against brigading + defamation; a single unverified report can never flip HIGH_RISK (unit-tested via the real engine).
+- 2026-06-21 (Phase 7): **Auto sightings from HIGH_RISK checks are provenance-only** (logged to `scam_report_events`, never to the `scam_reports` rollup) so the system can't bootstrap its own HIGH_RISK verdicts (no feedback loop). Every check also writes an anonymized `audit_logs` row (retained ≥1yr).
+- 2026-06-21 (Phase 7): **No public shaming wall.** `/api/report` + `/api/dispute` acknowledge only — never return counts/state or expose a "named party is a scammer" claim. Reports feed the private engine; dispute = takedown path (status `disputed`, down-weighted) per IT Act §79.
 - 2024: Verification layer (UPI/bank name-match) **pulled into v1** (was v1.1) — it's the moat, shouldn't wait.
 - 2024: DPDP handled via **segregated storage** — ephemeral PII store + 1-year anonymized log store.
 - 2024: Verdict taxonomy fixed at **Safe / Caution / High Risk / Could Not Verify** (never "scam" about named parties).
@@ -103,6 +116,7 @@
 
 ## 📌 SESSION LOG (newest first — one line each)
 
+- Session 8 (2026-06-21): Built Phase 7 — scam DB cross-check + report/dispute flows (hashed identifiers, corroboration-scaled severity, provenance, dedup, rate-limit, takedown). New provenance table + moderation enum migrated to live Supabase. 20 new tests (94 total). Live-verified escalation (1→CAUTION, 5→HIGH_RISK), dispute down-weighting, dedup. Next: Phase 8 compliance & accounts.
 - Session 7 (2026-06-21): Built Phase 6 — accessible bilingual (EN/HI) result UI (icon+text verdict badge, reasons w/ citations, bilingual disclaimers) + "what to do now" playbook from a maintained content register (pre-loss vs golden-hour branch; 1930/NCRP/bank/RBI CMS/Zero-FIR, each with source + last-verified date). tsc+eslint+build clean; SSR + API contract verified. Next: Phase 7 scam DB + reports.
 - Session 6 (2026-06-21): Built Phase 5 India verification (the moat) — identifier extraction + UPI/bank/GSTIN verifiers via Razorpay/Cashfree, cost-gated to paid tier, graceful degradation. 24 new tests (74 total). Live-verified cost-gating (free → no API call) + graceful skip (paid → Razorpay VPA feature not activated). NPCI blocker resolved. Next: Phase 6 UI + playbook.
 - Session 5 (2026-06-21): Founder added link reputation keys. Live-verified Phase-4 acceptance: known phishing URL → HIGH_RISK with VirusTotal + Safe Browsing critical reasons (4 providers ran live, urlhaus/phishtank skipped gracefully). Keys blocker resolved. Phase 5 still next.

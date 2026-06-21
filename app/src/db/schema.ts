@@ -47,8 +47,15 @@ export const identifierTypeEnum = pgEnum("identifier_type", [
 /** Moderation lifecycle for a community-sourced scam report. */
 export const moderationStateEnum = pgEnum("moderation_state", [
   "pending",
-  "approved",
+  "corroborated",
   "rejected",
+]);
+
+/** Where a scam-report event came from (provenance). */
+export const reportSourceEnum = pgEnum("report_source", [
+  "user", // a person used the "Report a scam" flow
+  "auto_high_risk_check", // an automated sighting from a HIGH_RISK check result
+  "dispute", // an owner/affected party disputed an entry (takedown path)
 ]);
 
 // ── checks ───────────────────────────────────────────────────────────────
@@ -122,6 +129,25 @@ export const scamReports = pgTable(
   (t) => [index("scam_reports_identifier_hash_idx").on(t.identifierHash)],
 );
 
+// ── scam_report_events ─────────────────────────────────────────────────────
+// Per-report PROVENANCE log behind the scam_reports rollup. Stores who reported
+// what, when — but only HASHED identifiers and a HASHED reporter reference
+// (never a raw IP / phone / UPI). Corroboration = COUNT(DISTINCT reporter_ref).
+export const scamReportEvents = pgTable(
+  "scam_report_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    identifierType: identifierTypeEnum("identifier_type").notNull(),
+    identifierHash: text("identifier_hash").notNull(),
+    source: reportSourceEnum("source").notNull(),
+    /** HMAC-hashed reporter reference (e.g. hashed IP). Never a raw identifier. */
+    reporterRef: text("reporter_ref"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("scam_report_events_identifier_hash_idx").on(t.identifierHash)],
+);
+
 // ── audit_logs ───────────────────────────────────────────────────────────
 // RETAINED store (>= 1 year, DPDP). Anonymized payloads only — no direct PII.
 export const auditLogs = pgTable(
@@ -144,5 +170,7 @@ export type PiiBlob = typeof piiBlobs.$inferSelect;
 export type NewPiiBlob = typeof piiBlobs.$inferInsert;
 export type ScamReport = typeof scamReports.$inferSelect;
 export type NewScamReport = typeof scamReports.$inferInsert;
+export type ScamReportEvent = typeof scamReportEvents.$inferSelect;
+export type NewScamReportEvent = typeof scamReportEvents.$inferInsert;
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type NewAuditLog = typeof auditLogs.$inferInsert;

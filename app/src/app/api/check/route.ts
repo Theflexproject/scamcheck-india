@@ -15,6 +15,8 @@ import { extractTextFromImage } from "@/checkers/ocr";
 import { runLinkChecksForInput } from "@/checkers/link";
 import { extractIdentifiers } from "@/checkers/identifiers";
 import { runPaymentChecks } from "@/checkers/payment";
+import { crossCheck, logCheckOutcome } from "@/checkers/scamdb";
+import { collectScamIdentifiers } from "@/checkers/scamdb/core";
 import { decideVerdict } from "@/verdict/engine";
 import type { InputType, Tier } from "@/lib/types";
 
@@ -73,15 +75,18 @@ export async function POST(request: Request) {
     //    Each is independently fault-tolerant (allSettled), so one failing does
     //    not sink the other.
     const tier: Tier = body.tier === "paid" ? "paid" : "free";
-    const [aiSettled, linkSettled] = await Promise.allSettled([
+    const scamIdentifiers = collectScamIdentifiers(analyzedText);
+    const [aiSettled, linkSettled, scamSettled] = await Promise.allSettled([
       analyzeText(analyzedText),
       runLinkChecksForInput(analyzedText, type === "link" ? body.url : undefined),
+      crossCheck(scamIdentifiers),
     ]);
 
     const ai = aiSettled.status === "fulfilled" ? aiSettled.value : null;
     const aiEvidence = ai?.evidence ?? [];
     const link = linkSettled.status === "fulfilled" ? linkSettled.value : null;
     const linkEvidence = link?.evidence ?? [];
+    const scamEvidence = scamSettled.status === "fulfilled" ? scamSettled.value.evidence : [];
 
     // If BOTH checkers failed outright, surface an error rather than a hollow verdict.
     if (aiSettled.status === "rejected" && linkSettled.status === "rejected") {
@@ -99,7 +104,16 @@ export async function POST(request: Request) {
     });
 
     // 4) Verdict Engine decides on the combined evidence.
-    const result = decideVerdict([...aiEvidence, ...linkEvidence, ...payment.evidence]);
+    const result = decideVerdict([
+      ...aiEvidence,
+      ...linkEvidence,
+      ...payment.evidence,
+      ...scamEvidence,
+    ]);
+
+    // 5) Compound the scam DB: log anonymized signals (hashed identifiers only).
+    //    Awaited but fault-tolerant — never blocks/breaks the response.
+    await logCheckOutcome({ verdict: result.verdict, inputType: type, identifiers: scamIdentifiers });
 
     return Response.json({
       ...result,
@@ -120,6 +134,7 @@ export async function POST(request: Request) {
         paymentCostGated: payment.costGated || undefined,
         paymentProvidersRun: payment.providersRun,
         paymentProvidersSkipped: payment.providersSkipped,
+        scamDbMatches: scamEvidence.length,
         aiAnalysisFailed: aiSettled.status === "rejected" || undefined,
       },
     });

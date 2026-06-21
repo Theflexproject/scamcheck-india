@@ -8,6 +8,13 @@
       "when": 1782040250829,
       "tag": "0000_thin_warbird",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1782065111933,
+      "tag": "0001_nice_grey_gargoyle",
+      "breakpoints": true
     }
   ]
 }

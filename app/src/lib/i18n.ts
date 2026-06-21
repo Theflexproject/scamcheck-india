@@ -37,6 +37,29 @@ export interface Strings {
   lastVerifiedLabel: string;
   goldenHourBanner: string;
   reviewNote: string;
+  report: ReportStrings;
+}
+
+export interface ReportStrings {
+  heading: string;
+  intro: string;
+  typeLabel: string;
+  typeNumber: string;
+  typeUpi: string;
+  typeUrl: string;
+  valuePlaceholder: string;
+  notePlaceholder: string;
+  submit: string;
+  submitting: string;
+  thanks: string;
+  alreadyReported: string;
+  error: string;
+  rateLimited: string;
+  noShamingNote: string;
+  disputeToggle: string;
+  disputeReasonPlaceholder: string;
+  disputeSubmit: string;
+  disputeThanks: string;
 }
 
 const en: Strings = {
@@ -77,6 +100,29 @@ const en: Strings = {
   goldenHourBanner:
     "Act now. The first hours decide whether your money can still be frozen.",
   reviewNote: "Official guidance — verify on the linked government sites. Pending final legal review.",
+  report: {
+    heading: "Report a scam",
+    intro:
+      "Seen a scam number, UPI ID, or link? Report it to help protect others. Reports are private and used only to assess risk.",
+    typeLabel: "What is it?",
+    typeNumber: "Phone number",
+    typeUpi: "UPI ID",
+    typeUrl: "Website / link",
+    valuePlaceholder: "Enter the number, UPI ID, or link",
+    notePlaceholder: "What happened? (optional)",
+    submit: "Submit report",
+    submitting: "Submitting…",
+    thanks: "Thank you. Your report has been recorded.",
+    alreadyReported: "You've already reported this — thank you.",
+    error: "Could not submit. Please try again.",
+    rateLimited: "Too many reports right now. Please try again later.",
+    noShamingNote:
+      "We never publish a public list of scammers. Reports only feed our private risk checker.",
+    disputeToggle: "Are you the owner disputing an entry?",
+    disputeReasonPlaceholder: "Why is this not a scam? (required)",
+    disputeSubmit: "Submit dispute",
+    disputeThanks: "Your dispute has been recorded and will be reviewed.",
+  },
 };
 
 const hi: Strings = {
@@ -117,6 +163,29 @@ const hi: Strings = {
   lastVerifiedLabel: "अंतिम बार सत्यापित",
   goldenHourBanner: "अभी कार्रवाई करें। पहले कुछ घंटे तय करते हैं कि आपका पैसा अब भी रोका जा सकता है या नहीं।",
   reviewNote: "आधिकारिक मार्गदर्शन — दिए गए सरकारी लिंक पर पुष्टि करें। अंतिम कानूनी समीक्षा बाकी है।",
+  report: {
+    heading: "धोखाधड़ी की रिपोर्ट करें",
+    intro:
+      "कोई धोखाधड़ी वाला नंबर, UPI आईडी या लिंक देखा? दूसरों की सुरक्षा में मदद के लिए रिपोर्ट करें। रिपोर्ट निजी रहती हैं और केवल जोखिम आकलन के लिए उपयोग होती हैं।",
+    typeLabel: "यह क्या है?",
+    typeNumber: "फ़ोन नंबर",
+    typeUpi: "UPI आईडी",
+    typeUrl: "वेबसाइट / लिंक",
+    valuePlaceholder: "नंबर, UPI आईडी या लिंक दर्ज करें",
+    notePlaceholder: "क्या हुआ? (वैकल्पिक)",
+    submit: "रिपोर्ट भेजें",
+    submitting: "भेजी जा रही है…",
+    thanks: "धन्यवाद। आपकी रिपोर्ट दर्ज कर ली गई है।",
+    alreadyReported: "आप इसे पहले ही रिपोर्ट कर चुके हैं — धन्यवाद।",
+    error: "जमा नहीं हो सका। कृपया पुनः प्रयास करें।",
+    rateLimited: "अभी बहुत अधिक रिपोर्ट प्राप्त हुई हैं। कृपया बाद में प्रयास करें।",
+    noShamingNote:
+      "हम धोखेबाज़ों की कोई सार्वजनिक सूची प्रकाशित नहीं करते। रिपोर्ट केवल हमारे निजी जोखिम परीक्षक में जाती हैं।",
+    disputeToggle: "क्या आप मालिक हैं और किसी प्रविष्टि पर आपत्ति दर्ज करना चाहते हैं?",
+    disputeReasonPlaceholder: "यह धोखाधड़ी क्यों नहीं है? (आवश्यक)",
+    disputeSubmit: "आपत्ति भेजें",
+    disputeThanks: "आपकी आपत्ति दर्ज कर ली गई है और इसकी समीक्षा की जाएगी।",
+  },
 };
 
 export const STRINGS: Record<Locale, Strings> = { en, hi };
