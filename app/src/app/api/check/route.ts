@@ -12,6 +12,7 @@
  */
 import { analyzeText } from "@/checkers/ai";
 import { extractTextFromImage } from "@/checkers/ocr";
+import { runLinkChecksForInput } from "@/checkers/link";
 import { decideVerdict } from "@/verdict/engine";
 import type { InputType } from "@/lib/types";
 
@@ -61,15 +62,37 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2) AI analysis -> structured evidence.
-    const evidence = await analyzeText(analyzedText);
+    // 2) Run checkers in parallel. AI (text scam-taxonomy) + link/domain checks.
+    //    Each is independently fault-tolerant: a failure in one must not sink
+    //    the other (allSettled), so we still produce the best verdict we can.
+    const [aiSettled, linkSettled] = await Promise.allSettled([
+      analyzeText(analyzedText),
+      runLinkChecksForInput(analyzedText, type === "link" ? body.url : undefined),
+    ]);
 
-    // 3) Verdict Engine decides.
-    const result = decideVerdict(evidence);
+    const aiEvidence = aiSettled.status === "fulfilled" ? aiSettled.value : [];
+    const link = linkSettled.status === "fulfilled" ? linkSettled.value : null;
+    const linkEvidence = link?.evidence ?? [];
+
+    // If BOTH checkers failed outright, surface an error rather than a hollow verdict.
+    if (aiSettled.status === "rejected" && linkSettled.status === "rejected") {
+      const reason = aiSettled.reason instanceof Error ? aiSettled.reason.message : "analysis failed";
+      return Response.json({ error: `Check failed: ${reason}` }, { status: 502 });
+    }
+
+    // 3) Verdict Engine decides on the combined evidence.
+    const result = decideVerdict([...aiEvidence, ...linkEvidence]);
 
     return Response.json({
       ...result,
-      meta: { inputType: type, extractedText },
+      meta: {
+        inputType: type,
+        extractedText,
+        urlsChecked: link?.urlsChecked ?? [],
+        linkProvidersRun: link?.providersRun ?? [],
+        linkProvidersSkipped: link?.providersSkipped ?? [],
+        aiAnalysisFailed: aiSettled.status === "rejected" || undefined,
+      },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error.";

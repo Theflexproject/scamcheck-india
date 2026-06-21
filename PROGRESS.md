@@ -9,18 +9,20 @@
 ## 🎯 CURRENT STATUS
 
 - **Project:** ScamCheck India
-- **Current phase:** ✅ Phase 1, ✅ Phase 2, ✅ Phase 3 all **COMPLETE**. ▶️ Next: Phase 4 — Link & domain checks (NOT STARTED).
-- **Overall progress:** Full text/screenshot → AI evidence → Verdict Engine → result pipeline works end-to-end against live OpenAI + OCR.space. Verdict Engine has 26 passing tests. UI input box + result page live.
-- **Last updated:** 2026-06-21 (session 3) — Built Phase 2 (Verdict Engine + 26 tests) and Phase 3 (provider-agnostic AI, OCR, /api/check orchestrator, UI). E2E-tested digital-arrest/fake-job/UPI (text) + a KYC/AnyDesk screenshot → all HIGH_RISK with sourced reasons; benign msg → COULD_NOT_VERIFY (no false Safe).
+- **Current phase:** ✅ Phases 1–4 all **COMPLETE** (Phase 4 logic done + tested; live reputation providers await API keys — see blocker). ▶️ Next: Phase 5 — India verification layer (the moat).
+- **Overall progress:** text/screenshot/link → AI + link/domain evidence → Verdict Engine → result pipeline works E2E. 50 passing tests. Link checker runs 6 providers in parallel with graceful degradation.
+- **Last updated:** 2026-06-21 (session 4) — Built Phase 4 link/domain checker (VirusTotal, URLScan, Safe Browsing, RDAP age, URLhaus, PhishTank), wired into orchestrator. 24 new unit tests (50 total). Live-verified URL extraction, parallel execution, graceful degradation, RDAP. Reputation providers need keys to light up live (blocker).
 
 ## ▶️ NEXT ACTION (start here)
 
-**Begin Phase 4 — Link & domain checks** (see BUILD_PLAN.md). Build `app/src/checkers/link.ts`:
-1. Google Safe Browsing + VirusTotal + URLScan.io + PhishTank + URLhaus + WHOIS/domain-age, run in parallel.
-2. Normalize each into `Evidence[]` (source `link`; Safe Browsing/active-phish hit = `critical`; domain <30d impersonating a brand = `high`/`caution`).
-3. Wire link evidence into the orchestrator (`/api/check`) alongside AI evidence before `decideVerdict`.
-4. API keys needed (founder): GOOGLE_SAFE_BROWSING_KEY, VIRUSTOTAL_API_KEY, URLSCAN_API_KEY (PhishTank/WHOIS optional). Pause for these when you reach them.
-**Done when:** a known phishing URL → HIGH_RISK with sourced reasons; a fresh-domain brand-lookalike → CAUTION.
+**Begin Phase 5 — India verification layer (the moat)** (see BUILD_PLAN.md). Build `app/src/checkers/payment.ts`:
+1. UPI VPA name-match + bank registered-name match + GSTIN (via Razorpay/Cashfree).
+2. **COST-GATE behind paid tier / rate limits** (CLAUDE.md #6) — never on the unbounded free path.
+3. **Resolve the NPCI VPA-validation dependency FIRST** (see blockers) before building VPA flows.
+4. Normalize into `Evidence` (source `payment`): registered-name ≠ claimed entity = `critical`; verified match = strong `positive`.
+**Done when:** a UPI ID whose registered name ≠ claimed company name is flagged HIGH_RISK with the mismatch shown.
+
+> Optional cleanup for whoever wants live Phase-4 reputation results: add the link API keys (see blocker) — code already supports them, no changes needed.
 
 ## ✅ COMPLETED
 
@@ -39,14 +41,22 @@
   - Orchestrator `app/src/app/api/check/route.ts`: input → (OCR for screenshots) → AI → Verdict Engine → result.
   - UI `app/src/app/page.tsx`: single input box (text/link/screenshot upload) + verdict/reasons/disclaimers render.
   - **E2E verified** against live APIs: digital-arrest, fake-job/task, UPI-collect-to-receive (text) and a KYC+AnyDesk+OTP **screenshot** (OCR→pipeline) all → HIGH_RISK with sourced reasons; benign msg → COULD_NOT_VERIFY.
+- [x] **Phase 4 COMPLETE — Link & domain checks.**
+  - `app/src/checkers/link.ts` + pure core `app/src/checkers/link/core.ts`. Six providers run in **parallel** (`Promise.allSettled`): VirusTotal, Google Safe Browsing, URLScan.io (submit+bounded poll), URLhaus (abuse.ch), PhishTank, RDAP domain-age. Each normalized to `Evidence` (source `link`, polarity `risk`).
+  - **Graceful degradation** is the contract: missing key / error / timeout → that provider is SKIPPED, never fatal. Orchestrator reports `linkProvidersRun` / `linkProvidersSkipped` and logs which ran.
+  - URL extraction from any input (text/screenshot/link), eTLD+1 parsing, brand-lookalike detection (watched Indian + global brands), domain-age (<30d lookalike = `high`; <30d plain = `medium`).
+  - Wired into `/api/check`: AI + link run in parallel; combined evidence → Verdict Engine.
+  - **24 new unit tests (50 total, all pass)** incl. acceptance criteria through the real engine: VirusTotal-critical → HIGH_RISK; fresh brand-lookalike (single high) → CAUTION.
+  - **Live-verified:** URL extraction, parallel provider execution, graceful skip of all keyless/erroring providers, RDAP reachable + running in pipeline. (Reputation verdicts need keys — see blocker.)
 
 ## 🚧 IN PROGRESS
 
-- (nothing — Phases 1–3 complete; Phase 4 not yet started)
+- (nothing — Phases 1–4 complete; Phase 5 not yet started)
 
 ## ⛔ BLOCKERS / OPEN DEPENDENCIES
 
 - **✅ RESOLVED (2026-06-21): Supabase project created + migrations applied.** Project ref `wtqyhsmoiugwkoplwlhp`, region `ap-south-1`. Note for future sessions: the working `DATABASE_URL` is the **transaction pooler** — host `aws-1-ap-south-1.pooler.supabase.com:6543`, user `postgres.<project-ref>` (NOT bare `postgres`), `prepare:false`. The legacy `db.<ref>.supabase.co` host does **not** resolve on IPv4 (`ENOTFOUND`).
+- **🟡 Phase-4 link reputation API keys (optional, blocks LIVE phishing detection only).** Code is done and graceful — it just skips providers without keys. To light up live: in `app/.env` set `VIRUSTOTAL_API_KEY` (best single one: free, multi-engine, synchronous), and optionally `GOOGLE_SAFE_BROWSING_KEY`, `URLSCAN_API_KEY`, `ABUSECH_AUTH_KEY` (free, enables URLhaus — keyless access now returns 401), `PHISHTANK_API_KEY`. RDAP domain-age needs no key and already runs. NOTE: the keys the user referenced last session were NOT present in `app/.env` (all empty); the acceptance criteria are proven by deterministic unit tests through the real engine, but a *live* "known phishing URL → HIGH_RISK" run needs at least one reputation key.
 - **NPCI UPI-Collect deprecation (28 Feb 2026):** confirm UPI VPA *validation-for-verification* is still available via Razorpay/Cashfree before building VPA-dependent flows. (Owner: founder. Status: open.)
 - **Exact legal figures:** the source .docx lost some specific numbers in text extraction (RBI liability caps, BNS punishment terms). Pull exact values from the original before hard-coding them into the remediation copy.
 - **Lawyer consult:** one paid review of verdict wording, disclaimers, data/retention policy, and the remediation module — required before public launch.
@@ -62,6 +72,10 @@
 - 2026-06-21 (Phase 2): Engine recognizes **canonical override signal keys** (`otp_pin_solicitation`, `remote_access_app_request`, `digital_arrest`, `advance_fee_to_release`) and a `names_real_party` marker — defined in `src/verdict/rules.ts`; checkers must emit these exact keys.
 - 2026-06-21 (Phase 3): **AI module is provider-agnostic.** `LLM_PROVIDER` + `LLM_MODEL` + `OPENAI_API_KEY`/`ANTHROPIC_API_KEY` select an adapter at runtime (`src/lib/llm/`). Adapters call vendor HTTP APIs via `fetch` (no SDK dependency). **Currently OpenAI** (`gpt-4o-mini`); switching to Claude later is a one-line env change (`LLM_PROVIDER=anthropic`, `LLM_MODEL=claude-opus-4-8`). The app never imports a vendor SDK directly.
 - 2026-06-21 (Phase 3): **AI returns evidence, never a verdict.** The model emits structured `{signal,severity,polarity,detail,citation}` JSON only; the deterministic Verdict Engine decides. Malformed AI output → empty evidence → engine abstains (no crash, no guess).
+- 2026-06-21 (Phase 4): **Link checker = pure core + thin network wrappers.** Response→Evidence normalizers (`link/core.ts`) are pure and unit-tested; the `fetch` wrappers (`link.ts`) just call them. Lets us prove acceptance criteria deterministically without live keys.
+- 2026-06-21 (Phase 4): **No external dependencies for link checks** — all providers + a minimal public-suffix list + brand-lookalike heuristic are hand-rolled over `fetch`. A full PSL (e.g. `tldts`) and a smarter lookalike (homoglyph/Levenshtein) are Phase-9 hardening items. The current lookalike heuristic assumes a bare `brand.tld` SLD is the legit owner (imperfect; biases toward not over-flagging legit brand domains).
+- 2026-06-21 (Phase 4): **URLhaus/abuse.ch now requires a free Auth-Key** (keyless = HTTP 401). Added `ABUSECH_AUTH_KEY` support; skips cleanly when absent. URLScan is async → submit + bounded poll (≤5×3s); if not ready, emits nothing rather than blocking.
+- 2026-06-21 (Phase 4): **Checkers run in parallel and independently fault-tolerant.** Orchestrator uses `Promise.allSettled` for AI + link; if one checker fails the other still yields a verdict; only if BOTH fail do we return an error.
 - 2024: Verification layer (UPI/bank name-match) **pulled into v1** (was v1.1) — it's the moat, shouldn't wait.
 - 2024: DPDP handled via **segregated storage** — ephemeral PII store + 1-year anonymized log store.
 - 2024: Verdict taxonomy fixed at **Safe / Caution / High Risk / Could Not Verify** (never "scam" about named parties).
@@ -69,6 +83,7 @@
 
 ## 📌 SESSION LOG (newest first — one line each)
 
+- Session 4 (2026-06-21): Built Phase 4 link/domain checker (6 providers, parallel, graceful degradation) + wired into orchestrator. 24 new unit tests (50 total pass). Live-verified URL extraction, parallel exec, graceful skips, RDAP. Build/tsc/eslint clean. Reputation providers need keys (blocker). Next: Phase 5 India verification.
 - Session 3 (2026-06-21): Built Phase 2 (Verdict Engine, 26 passing tests) + Phase 3 (provider-agnostic AI [OpenAI now], OCR.space, /api/check orchestrator, input UI). E2E-tested text + screenshot scams → correct HIGH_RISK + sourced reasons; benign → COULD_NOT_VERIFY. tsc + eslint clean. Next: Phase 4 link/domain checks.
 - Session 2 (2026-06-21): Closed Phase 1 — fixed DATABASE_URL to the transaction pooler (host/user were wrong), applied migrations to live Supabase, verified 5 tables + 8 enums. Confirmed Phase 2 (Verdict Engine) NOT yet started. Next: build Phase 2.
 - Session 1 (2026-06-21): Phase 1 built — Next.js 16 app in `/app`, Drizzle schema+migration (5 tables), Supabase clients, `/api/health` (verified 200), build+typecheck clean. Paused on founder creating Supabase project to apply migrations. Next: apply migrations → Phase 2 Verdict Engine.
