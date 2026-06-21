@@ -15,6 +15,13 @@
       "when": 1782065111933,
       "tag": "0001_nice_grey_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1782066010545,
+      "tag": "0002_eminent_dreaming_celestial",
+      "breakpoints": true
     }
   ]
 }

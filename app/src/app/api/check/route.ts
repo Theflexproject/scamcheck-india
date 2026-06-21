@@ -17,6 +17,14 @@ import { extractIdentifiers } from "@/checkers/identifiers";
 import { runPaymentChecks } from "@/checkers/payment";
 import { crossCheck, logCheckOutcome } from "@/checkers/scamdb";
 import { collectScamIdentifiers } from "@/checkers/scamdb/core";
+import { hasVerifiableIdentifier } from "@/checkers/identifiers";
+import {
+  consumeDeepCheckCredit,
+  getCurrentUserId,
+  getEntitlement,
+  hasActivePass,
+  resolveTier,
+} from "@/lib/entitlements";
 import { decideVerdict } from "@/verdict/engine";
 import type { InputType, Tier } from "@/lib/types";
 
@@ -29,11 +37,6 @@ interface CheckRequest {
   url?: string;
   /** base64 data URL for screenshots. */
   imageBase64?: string;
-  /**
-   * Billing tier. Paid unlocks the cost-gated India verification layer.
-   * NOTE: provisional — Phase 8 replaces this with real auth + rate limiting.
-   */
-  tier?: Tier;
 }
 
 export async function POST(request: Request) {
@@ -74,7 +77,12 @@ export async function POST(request: Request) {
     // 2) Run free-path checkers in parallel: AI (scam-taxonomy) + link/domain.
     //    Each is independently fault-tolerant (allSettled), so one failing does
     //    not sink the other.
-    const tier: Tier = body.tier === "paid" ? "paid" : "free";
+    // Tier is resolved SERVER-SIDE from the authenticated user's entitlement —
+    // never trusted from the client (CLAUDE.md #6).
+    const userId = await getCurrentUserId();
+    const entitlement = userId ? await getEntitlement(userId) : null;
+    const tier: Tier = resolveTier(entitlement);
+
     const scamIdentifiers = collectScamIdentifiers(analyzedText);
     const [aiSettled, linkSettled, scamSettled] = await Promise.allSettled([
       analyzeText(analyzedText),
@@ -102,6 +110,19 @@ export async function POST(request: Request) {
       claimedEntity: ai?.claimedEntity,
       tier,
     });
+
+    // Consume one deep-check credit when a paid verification actually ran and the
+    // user is on credits (not an active monthly pass). Best-effort.
+    let creditConsumed = false;
+    if (
+      userId &&
+      tier === "paid" &&
+      !hasActivePass(entitlement) &&
+      hasVerifiableIdentifier(identifiers) &&
+      payment.providersRun.length > 0
+    ) {
+      creditConsumed = await consumeDeepCheckCredit(userId);
+    }
 
     // 4) Verdict Engine decides on the combined evidence.
     const result = decideVerdict([
@@ -131,9 +152,11 @@ export async function POST(request: Request) {
           ifsc: identifiers.ifscCodes.length,
           account: identifiers.accountNumbers.length,
         },
+        signedIn: !!userId,
         paymentCostGated: payment.costGated || undefined,
         paymentProvidersRun: payment.providersRun,
         paymentProvidersSkipped: payment.providersSkipped,
+        deepCheckCreditConsumed: creditConsumed || undefined,
         scamDbMatches: scamEvidence.length,
         aiAnalysisFailed: aiSettled.status === "rejected" || undefined,
       },

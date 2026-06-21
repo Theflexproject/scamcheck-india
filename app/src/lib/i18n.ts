@@ -38,6 +38,28 @@ export interface Strings {
   goldenHourBanner: string;
   reviewNote: string;
   report: ReportStrings;
+  account: AccountStrings;
+}
+
+export interface AccountStrings {
+  heading: string;
+  signedOutIntro: string;
+  emailPlaceholder: string;
+  sendLink: string;
+  sending: string;
+  checkEmail: string;
+  signedInAs: string;
+  signOut: string;
+  tierFree: string;
+  tierPaid: string;
+  credits: string;
+  passUntil: string;
+  buyDeepCheck: string;
+  buyMonthly: string;
+  processing: string;
+  paymentSuccess: string;
+  paymentFailed: string;
+  testModeNote: string;
 }
 
 export interface ReportStrings {
@@ -123,6 +145,26 @@ const en: Strings = {
     disputeSubmit: "Submit dispute",
     disputeThanks: "Your dispute has been recorded and will be reviewed.",
   },
+  account: {
+    heading: "Account",
+    signedOutIntro: "Sign in to unlock deep verification (UPI, bank, and GSTIN name-match).",
+    emailPlaceholder: "you@example.com",
+    sendLink: "Send magic link",
+    sending: "Sending…",
+    checkEmail: "Check your email for the sign-in link.",
+    signedInAs: "Signed in as",
+    signOut: "Sign out",
+    tierFree: "Free plan",
+    tierPaid: "Paid — deep checks unlocked",
+    credits: "Deep-check credits",
+    passUntil: "Monthly pass until",
+    buyDeepCheck: "Buy 1 deep check (₹49)",
+    buyMonthly: "Monthly pass (₹199)",
+    processing: "Processing…",
+    paymentSuccess: "Payment successful — deep checks unlocked.",
+    paymentFailed: "Payment could not be completed.",
+    testModeNote: "Payments are in test mode.",
+  },
 };
 
 const hi: Strings = {
@@ -185,6 +227,26 @@ const hi: Strings = {
     disputeReasonPlaceholder: "यह धोखाधड़ी क्यों नहीं है? (आवश्यक)",
     disputeSubmit: "आपत्ति भेजें",
     disputeThanks: "आपकी आपत्ति दर्ज कर ली गई है और इसकी समीक्षा की जाएगी।",
+  },
+  account: {
+    heading: "खाता",
+    signedOutIntro: "गहरी जाँच (UPI, बैंक और GSTIN नाम-मिलान) अनलॉक करने के लिए साइन इन करें।",
+    emailPlaceholder: "you@example.com",
+    sendLink: "मैजिक लिंक भेजें",
+    sending: "भेजा जा रहा है…",
+    checkEmail: "साइन-इन लिंक के लिए अपना ईमेल देखें।",
+    signedInAs: "साइन इन:",
+    signOut: "साइन आउट",
+    tierFree: "मुफ़्त प्लान",
+    tierPaid: "सशुल्क — गहरी जाँच अनलॉक",
+    credits: "गहरी-जाँच क्रेडिट",
+    passUntil: "मासिक पास इस तिथि तक",
+    buyDeepCheck: "1 गहरी जाँच खरीदें (₹49)",
+    buyMonthly: "मासिक पास (₹199)",
+    processing: "प्रोसेस हो रहा है…",
+    paymentSuccess: "भुगतान सफल — गहरी जाँच अनलॉक।",
+    paymentFailed: "भुगतान पूरा नहीं हो सका।",
+    testModeNote: "भुगतान परीक्षण मोड में हैं।",
   },
 };
 

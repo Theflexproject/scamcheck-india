@@ -58,6 +58,12 @@ export const reportSourceEnum = pgEnum("report_source", [
   "dispute", // an owner/affected party disputed an entry (takedown path)
 ]);
 
+/** Paid products. */
+export const paymentProductEnum = pgEnum("payment_product", ["deep_check", "monthly_pass"]);
+
+/** Payment lifecycle. */
+export const paymentStatusEnum = pgEnum("payment_status", ["created", "paid", "failed"]);
+
 // ── checks ───────────────────────────────────────────────────────────────
 // One row per "is this legit?" check. NO raw PII lives here.
 export const checks = pgTable("checks", {
@@ -161,6 +167,41 @@ export const auditLogs = pgTable(
   (t) => [index("audit_logs_created_at_idx").on(t.createdAt)],
 );
 
+// ── entitlements ───────────────────────────────────────────────────────────
+// Server-side source of truth for a user's paid status. Keyed by the Supabase
+// auth user id (no cross-schema FK to auth.users). Tier is DERIVED from this —
+// never trusted from the client (CLAUDE.md #6).
+export const entitlements = pgTable("entitlements", {
+  userId: uuid("user_id").primaryKey(), // = auth.users.id
+  /** Active monthly pass expiry (unlimited deep checks until then). */
+  monthlyPassUntil: timestamp("monthly_pass_until", { withTimezone: true }),
+  /** Pay-per-check credits (consumed one per deep check when no active pass). */
+  deepCheckCredits: integer("deep_check_credits").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// ── payments ───────────────────────────────────────────────────────────────
+// Record of Razorpay orders/payments. A user is only ever granted entitlement
+// after the payment SIGNATURE is verified server-side.
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    razorpayOrderId: text("razorpay_order_id").notNull(),
+    razorpayPaymentId: text("razorpay_payment_id"),
+    product: paymentProductEnum("product").notNull(),
+    /** Amount in paise. */
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    status: paymentStatusEnum("status").notNull().default("created"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("payments_razorpay_order_id_idx").on(t.razorpayOrderId)],
+);
+
 // Inferred row types for use across the app.
 export type Check = typeof checks.$inferSelect;
 export type NewCheck = typeof checks.$inferInsert;
@@ -172,5 +213,9 @@ export type ScamReport = typeof scamReports.$inferSelect;
 export type NewScamReport = typeof scamReports.$inferInsert;
 export type ScamReportEvent = typeof scamReportEvents.$inferSelect;
 export type NewScamReportEvent = typeof scamReportEvents.$inferInsert;
+export type Entitlement = typeof entitlements.$inferSelect;
+export type NewEntitlement = typeof entitlements.$inferInsert;
+export type Payment = typeof payments.$inferSelect;
+export type NewPayment = typeof payments.$inferInsert;
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type NewAuditLog = typeof auditLogs.$inferInsert;
