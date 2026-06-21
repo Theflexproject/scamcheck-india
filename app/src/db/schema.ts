@@ -1,0 +1,148 @@
+/**
+ * Drizzle schema for ScamCheck India (Postgres / Supabase).
+ *
+ * Maps ARCHITECTURE.md → Data model. Two-store DPDP discipline (CLAUDE.md #5):
+ *   - `pii_blobs`   = ephemeral raw PII / screenshots, short TTL, purge fast.
+ *   - `audit_logs`  = anonymized signals, retained >= 1 year, never mixed with PII.
+ *
+ * Enum values are sourced from `src/lib/types.ts` so the DB and the app share
+ * one vocabulary. Update the rulebook → update types → update this schema.
+ */
+import {
+  pgTable,
+  pgEnum,
+  uuid,
+  text,
+  integer,
+  timestamp,
+  jsonb,
+  index,
+} from "drizzle-orm/pg-core";
+import {
+  VERDICTS,
+  SEVERITIES,
+  EVIDENCE_POLARITIES,
+  EVIDENCE_SOURCES,
+  INPUT_TYPES,
+  TIERS,
+} from "../lib/types";
+
+// ── Enums ────────────────────────────────────────────────────────────────
+export const verdictEnum = pgEnum("verdict", VERDICTS);
+export const severityEnum = pgEnum("severity", SEVERITIES);
+export const evidencePolarityEnum = pgEnum("evidence_polarity", EVIDENCE_POLARITIES);
+export const evidenceSourceEnum = pgEnum("evidence_source", EVIDENCE_SOURCES);
+export const inputTypeEnum = pgEnum("input_type", INPUT_TYPES);
+export const tierEnum = pgEnum("tier", TIERS);
+
+/** Kinds of identifier we can record in the compounding scam DB. */
+export const identifierTypeEnum = pgEnum("identifier_type", [
+  "number",
+  "upi",
+  "url",
+  "domain",
+  "gstin",
+]);
+
+/** Moderation lifecycle for a community-sourced scam report. */
+export const moderationStateEnum = pgEnum("moderation_state", [
+  "pending",
+  "approved",
+  "rejected",
+]);
+
+// ── checks ───────────────────────────────────────────────────────────────
+// One row per "is this legit?" check. NO raw PII lives here.
+export const checks = pgTable("checks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  inputType: inputTypeEnum("input_type").notNull(),
+  locale: text("locale").notNull().default("en"),
+  tier: tierEnum("tier").notNull().default("free"),
+  /** Null until the Verdict Engine decides. */
+  verdict: verdictEnum("verdict"),
+  /** Short anonymized summary of the outcome (no PII). */
+  resultSummary: text("result_summary"),
+});
+
+// ── evidence ─────────────────────────────────────────────────────────────
+// Structured signals emitted by checkers; verdict + reasons derive only from these.
+export const evidence = pgTable(
+  "evidence",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    checkId: uuid("check_id")
+      .notNull()
+      .references(() => checks.id, { onDelete: "cascade" }),
+    source: evidenceSourceEnum("source").notNull(),
+    signal: text("signal").notNull(),
+    severity: severityEnum("severity").notNull(),
+    polarity: evidencePolarityEnum("polarity").notNull(),
+    detail: text("detail").notNull(),
+    citation: text("citation"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("evidence_check_id_idx").on(t.checkId)],
+);
+
+// ── pii_blobs ────────────────────────────────────────────────────────────
+// EPHEMERAL store: the ONLY place raw screenshots/identifiers live. Short TTL.
+// A retention job purges rows past `expires_at` (DPDP, CLAUDE.md #5).
+export const piiBlobs = pgTable(
+  "pii_blobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    checkId: uuid("check_id")
+      .notNull()
+      .references(() => checks.id, { onDelete: "cascade" }),
+    /** Encrypted payload (raw text / screenshot bytes / identifiers). */
+    encryptedPayload: text("encrypted_payload").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("pii_blobs_expires_at_idx").on(t.expiresAt)],
+);
+
+// ── scam_reports ─────────────────────────────────────────────────────────
+// Compounding scam DB. Identifiers are stored HASHED, never in the clear.
+export const scamReports = pgTable(
+  "scam_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    identifierType: identifierTypeEnum("identifier_type").notNull(),
+    /** Hash of the normalized identifier (number/upi/url/domain/gstin). */
+    identifierHash: text("identifier_hash").notNull(),
+    reportCount: integer("report_count").notNull().default(1),
+    /** Free-form lifecycle status, e.g. "active" / "disputed" / "removed". */
+    status: text("status").notNull().default("active"),
+    moderationState: moderationStateEnum("moderation_state").notNull().default("pending"),
+    firstSeen: timestamp("first_seen", { withTimezone: true }).defaultNow().notNull(),
+    lastSeen: timestamp("last_seen", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("scam_reports_identifier_hash_idx").on(t.identifierHash)],
+);
+
+// ── audit_logs ───────────────────────────────────────────────────────────
+// RETAINED store (>= 1 year, DPDP). Anonymized payloads only — no direct PII.
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    event: text("event").notNull(),
+    anonymizedPayload: jsonb("anonymized_payload"),
+  },
+  (t) => [index("audit_logs_created_at_idx").on(t.createdAt)],
+);
+
+// Inferred row types for use across the app.
+export type Check = typeof checks.$inferSelect;
+export type NewCheck = typeof checks.$inferInsert;
+export type EvidenceRow = typeof evidence.$inferSelect;
+export type NewEvidenceRow = typeof evidence.$inferInsert;
+export type PiiBlob = typeof piiBlobs.$inferSelect;
+export type NewPiiBlob = typeof piiBlobs.$inferInsert;
+export type ScamReport = typeof scamReports.$inferSelect;
+export type NewScamReport = typeof scamReports.$inferInsert;
+export type AuditLog = typeof auditLogs.$inferSelect;
+export type NewAuditLog = typeof auditLogs.$inferInsert;
