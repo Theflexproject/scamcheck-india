@@ -12,7 +12,6 @@ import * as schema from "./schema";
 const connectionString = process.env.DATABASE_URL;
 
 declare global {
-  // eslint-disable-next-line no-var
   var __scamcheck_pg__: ReturnType<typeof postgres> | undefined;
 }
 
