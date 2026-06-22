@@ -10,6 +10,8 @@ import { db } from "@/db/client";
 import { payments } from "@/db/schema";
 import { getCurrentUserId, grantEntitlement } from "@/lib/entitlements";
 import { verifyPaymentSignature } from "@/lib/razorpay";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { log } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -20,8 +22,14 @@ interface VerifyBody {
 }
 
 export async function POST(req: Request) {
+  const ipLimit = rateLimit(`verify-pay:ip:${clientIp(req)}`, 10, 60_000);
+  if (!ipLimit.ok) return tooManyRequests(ipLimit.retryAfterSec);
+
   const userId = await getCurrentUserId();
   if (!userId) return Response.json({ error: "Sign in first." }, { status: 401 });
+
+  const userLimit = rateLimit(`verify-pay:user:${userId}`, 10, 60_000);
+  if (!userLimit.ok) return tooManyRequests(userLimit.retryAfterSec);
 
   let body: VerifyBody;
   try {
@@ -38,6 +46,7 @@ export async function POST(req: Request) {
   }
 
   if (!verifyPaymentSignature({ orderId, paymentId, signature })) {
+    log.warn("payment_signature_invalid", { route: "/api/payment/verify", orderId });
     return Response.json({ error: "Payment signature verification failed." }, { status: 400 });
   }
 

@@ -4,6 +4,8 @@
 import { db } from "@/db/client";
 import { auditLogs, grievances } from "@/db/schema";
 import { getCurrentUserId } from "@/lib/entitlements";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { contentLengthExceeded, honeypotTripped, payloadTooLarge } from "@/lib/abuse";
 
 export const dynamic = "force-dynamic";
 
@@ -12,15 +14,22 @@ interface GrievanceBody {
   email?: string;
   category?: string;
   message?: string;
+  website?: string; // honeypot
 }
 
 export async function POST(req: Request) {
+  if (contentLengthExceeded(req, 32_000)) return payloadTooLarge();
+  const burst = rateLimit(`grievance:ip:${clientIp(req)}`, 5, 600_000); // 5 / 10 min
+  if (!burst.ok) return tooManyRequests(burst.retryAfterSec);
+
   let body: GrievanceBody;
   try {
     body = (await req.json()) as GrievanceBody;
   } catch {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
+
+  if (honeypotTripped(body)) return Response.json({ ok: true, reference: "ok" });
 
   const name = (body.name ?? "").trim().slice(0, 120);
   const email = (body.email ?? "").trim().slice(0, 200);

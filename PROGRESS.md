@@ -9,16 +9,16 @@
 ## 🎯 CURRENT STATUS
 
 - **Project:** ScamCheck India
-- **Current phase:** ✅ Phases 1–8 all **COMPLETE** (8a + 8b done). ▶️ Next: **Phase 9 — Hardening & launch prep**.
-- **Overall progress:** End-to-end product: input → multi-checker → Verdict Engine → bilingual result + playbook; auth + paid tiers + Razorpay; full DPDP (consent, segregated storage + retention jobs, rights, grievance, breach). **112 passing tests.**
-- **Last updated:** 2026-06-22 (session 10) — Built Phase 8b (DPDP): itemized bilingual consent banner + privacy/grievance pages; encrypted ephemeral `pii_blobs` store (60-min TTL) + retention purge cron (≥1yr logs floor); data-principal rights (access/correct/erase) endpoints + UI; grievance intake; 72-hr breach capability + DPBI/user templates. Live-verified on Supabase: PII encrypted (no plaintext), purge deletes expired blobs, auth/secret gating on all sensitive endpoints.
+- **Current phase:** ✅ Phases 1–8 + **Phase 9 hardening COMPLETE**. ▶️ Next: **Phase 9 launch prep** (lawyer review + deploy).
+- **Overall progress:** Full product, hardened: rate limiting (per-IP + per-user, verification hardest), input/abuse limits + honeypot, error boundaries, structured PII-free logging (Sentry-ready). **122 passing tests.**
+- **Last updated:** 2026-06-22 (session 11) — Built Phase 9 hardening: shared rate limiter on check/report/dispute/payment/grievance; input size caps (400/413) + honeypot bot protection; error.tsx/not-found.tsx + friendlier API errors; structured JSON logger with PII redaction + `captureError` (Sentry-ready). Live-verified: 429 after limits, oversized → 400/413, honeypot silently dropped, no raw input in logs.
 
 ## ▶️ NEXT ACTION (start here)
 
-**Begin Phase 9 — Hardening & launch prep** (see BUILD_PLAN.md):
-1. Rate limiting (move the in-memory limiters to a shared store), error states, abuse handling, logging/monitoring.
-2. **Lawyer review** of verdict copy, disclaimers, data policy, the remediation playbook, and the privacy notice (this is an open blocker — schedule it).
-3. Deploy to Vercel.
+**Phase 9 — Launch prep** (hardening done; these remain — DEPLOY is the next session per the founder):
+1. **Deploy to Vercel** (set all production env/secrets; choose the retention scheduler — Vercel Cron Pro or Supabase pg_cron).
+2. **Lawyer review** (standing blocker) of verdict copy, disclaimers, data/retention policy, the remediation playbook, and the privacy notice draft.
+3. Optional: move the in-memory rate limiter + Sentry to managed services (Upstash/Vercel KV + `@sentry/nextjs`) for multi-instance prod.
 **Done when:** stable, reviewed, deployed.
 
 > ⚠️ Pre-launch manual/founder steps accumulated (NOT blockers for code):
@@ -92,9 +92,16 @@
   - **Breach:** `breach_events` table + `lib/breach.ts` (pure, tested) + `/api/admin/breach` (Bearer `ADMIN_SECRET`) returns filled DPBI + user notifications with `hoursRemaining`; runbook `docs/dpbi-breach-notification-template.md`.
   - Migration `0003` applied to live Supabase. **112 tests (8 new):** PII encryption round-trip/tamper, breach template/window. **Live-verified:** PII stored encrypted (no plaintext), purge deletes expired blobs, 401 on cron/breach/rights without secret/auth, grievance + consent recorded.
 
+- [x] **Phase 9 — HARDENING COMPLETE** (deploy/lawyer-review remain).
+  - **Rate limiting** (`lib/rate-limit.ts`, shared fixed-window, in-memory w/ swap-in note for Upstash/KV): `/api/check` 20/min per IP + 60/min per user + **10/min per user on the cost-gated verification (hardest)**; `/api/report` 8/min; `/api/dispute` 6/min; `/api/payment/order` 10/IP + 6/user; `/api/payment/verify` 10/IP + 10/user; `/api/privacy/grievance` 5/10min. 429 + Retry-After.
+  - **Abuse** (`lib/abuse.ts`): input size caps (text 10k, url 2k, image ~5MB) → 400/413; Content-Length guard; **honeypot** field on public forms (report/dispute/grievance) silently drops bots; malformed/invalid input rejected.
+  - **Error states:** `app/error.tsx` (bilingual error boundary + retry) + `app/not-found.tsx`; API errors are friendly + non-leaky; client forms handle 429/413; existing loading/empty states retained.
+  - **Logging + monitoring** (`lib/logger.ts`): structured single-line JSON logs with a **PII redaction** allowlist (never logs raw input/email/identifiers); central `captureError` forwards to **Sentry when `SENTRY_DSN` + `@sentry/nextjs` present** (optional, no-op otherwise — build doesn't depend on it). Routes use `log`/`captureError`.
+  - **122 tests (10 new):** rate-limit window/independence/`clientIp`, abuse caps + honeypot. **Live-verified:** 20×200 then 429 on check; report 8 then 429; oversized text → 400; honeypot → silently acknowledged; no raw input in logs.
+
 ## 🚧 IN PROGRESS
 
-- (nothing — Phases 1–8 complete; Phase 9 not yet started)
+- [ ] **Phase 9 — Launch prep** (hardening done): Vercel deploy + production secrets + scheduler choice; **lawyer review** (standing blocker).
 
 ## ⛔ BLOCKERS / OPEN DEPENDENCIES
 
@@ -136,6 +143,9 @@
 - 2026-06-22 (Phase 8b): **Segregated storage actually implemented.** `/api/check` creates an anonymized `checks` row (no PII) + writes raw input to the encrypted ephemeral `pii_blobs` (AES-256-GCM, 60-min TTL). Retention job purges expired PII + enforces the ≥1-year floor on anonymized logs. Two stores, never mixed.
 - 2026-06-22 (Phase 8b): **Erasure preserves the mandated logs.** `/api/privacy/erase` deletes profile + entitlements + the Supabase auth user (email), but NEVER `audit_logs` (anonymized, retained ≥1yr by DPDP). Payments kept as financial records, de-linked.
 - 2026-06-22 (Phase 8b): **Remediation/legal/privacy copy is human-maintained, not model-generated**, and the privacy notice + grievance-officer appointment are flagged for lawyer review. Grievance Officer + DPBI escalation published; 72-hr breach capability built (not just a doc).
+- 2026-06-22 (Phase 9): **Rate limiting is in-memory per-process** (`lib/rate-limit.ts`) — correct for a single instance / warm Vercel function pool; for multi-instance prod, swap the store for Upstash Redis / Vercel KV (same interface). Verification (paid) calls are throttled hardest.
+- 2026-06-22 (Phase 9): **Logs never contain raw PII.** `lib/logger.ts` redacts an allowlist of PII keys and only logs metadata/verdicts/hashes. **Sentry is optional + env-gated** via a dynamic import so the build never depends on it (enable: `npm i @sentry/nextjs` + set `SENTRY_DSN`).
+- 2026-06-22 (Phase 9): **Bot protection = honeypot + rate limits** (no CAPTCHA/third-party). Public forms carry a hidden `website` field; a filled value is treated as a bot and silently dropped.
 - 2024: Verification layer (UPI/bank name-match) **pulled into v1** (was v1.1) — it's the moat, shouldn't wait.
 - 2024: DPDP handled via **segregated storage** — ephemeral PII store + 1-year anonymized log store.
 - 2024: Verdict taxonomy fixed at **Safe / Caution / High Risk / Could Not Verify** (never "scam" about named parties).
@@ -143,6 +153,7 @@
 
 ## 📌 SESSION LOG (newest first — one line each)
 
+- Session 11 (2026-06-22): Built Phase 9 hardening — shared rate limiter (per-IP + per-user; verification hardest) across check/report/dispute/payment/grievance; input size caps + honeypot bot protection; error.tsx/not-found.tsx + friendlier errors; structured PII-free logger + Sentry-ready captureError. 10 new tests (122 total). Live-verified 429s, 400/413 size rejects, honeypot drop, no PII in logs. Deploy + lawyer review remain. Next: Phase 9 launch prep (deploy).
 - Session 10 (2026-06-22): Built Phase 8b (DPDP) — bilingual consent banner + privacy/grievance pages, encrypted ephemeral pii_blobs (60-min TTL) wired into /api/check, retention purge cron (≥1yr log floor), data-principal rights (access/correct/erase) + UI, grievance intake, 72-hr breach capability + DPBI/user templates. Migration 0003 applied. 8 new tests (112 total). Live-verified encryption (no plaintext), purge, and auth/secret gating. Phase 8 fully complete. Next: Phase 9 hardening & launch.
 - Session 9 (2026-06-22): Built Phase 8a — Supabase magic-link auth + middleware, free/paid tiers enforced server-side (entitlements table; client tier flag removed), Razorpay orders + signature-verified payments + webhook + /api/me. 10 new tests (104 total). Live-verified order creation (test keys), 401 enforcement, signed-out tier=free/cost-gated. Phase 8b (DPDP) remains. Next: Phase 8b.
 - Session 8 (2026-06-21): Built Phase 7 — scam DB cross-check + report/dispute flows (hashed identifiers, corroboration-scaled severity, provenance, dedup, rate-limit, takedown). New provenance table + moderation enum migrated to live Supabase. 20 new tests (94 total). Live-verified escalation (1→CAUTION, 5→HIGH_RISK), dispute down-weighting, dedup. Next: Phase 8 compliance & accounts.

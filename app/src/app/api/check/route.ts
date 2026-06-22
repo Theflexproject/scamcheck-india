@@ -30,6 +30,9 @@ import { db } from "@/db/client";
 import { checks, piiBlobs } from "@/db/schema";
 import { encryptPii } from "@/lib/crypto-pii";
 import { PII_TTL_MINUTES } from "@/lib/consent";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { LIMITS, badRequest, contentLengthExceeded, payloadTooLarge } from "@/lib/abuse";
+import { captureError, log } from "@/lib/logger";
 import type { InputType, Tier } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -44,12 +47,28 @@ interface CheckRequest {
 }
 
 export async function POST(request: Request) {
+  // Abuse: reject oversized payloads before reading the body.
+  if (contentLengthExceeded(request, LIMITS.JSON_BYTES)) return payloadTooLarge();
+
+  // Rate limit per IP (cheap, before any work).
+  const ip = clientIp(request);
+  const ipLimit = rateLimit(`check:ip:${ip}`, 20, 60_000);
+  if (!ipLimit.ok) return tooManyRequests(ipLimit.retryAfterSec);
+
   let body: CheckRequest;
   try {
     body = (await request.json()) as CheckRequest;
   } catch {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
+
+  // Abuse: input size + shape limits.
+  if (typeof body.text === "string" && body.text.length > LIMITS.TEXT)
+    return badRequest("Your message is too long. Please shorten it.");
+  if (typeof body.url === "string" && body.url.length > LIMITS.URL)
+    return badRequest("That link is too long.");
+  if (typeof body.imageBase64 === "string" && body.imageBase64.length > LIMITS.IMAGE_BASE64)
+    return payloadTooLarge();
 
   const type: InputType = body.type ?? (body.imageBase64 ? "screenshot" : body.url ? "link" : "text");
 
@@ -84,6 +103,10 @@ export async function POST(request: Request) {
     // Tier is resolved SERVER-SIDE from the authenticated user's entitlement —
     // never trusted from the client (CLAUDE.md #6).
     const userId = await getCurrentUserId();
+    if (userId) {
+      const userLimit = rateLimit(`check:user:${userId}`, 60, 60_000);
+      if (!userLimit.ok) return tooManyRequests(userLimit.retryAfterSec);
+    }
     const entitlement = userId ? await getEntitlement(userId) : null;
     const tier: Tier = resolveTier(entitlement);
 
@@ -108,7 +131,12 @@ export async function POST(request: Request) {
 
     // 3) India verification (paid, cost-gated). Identifier extraction is free;
     //    the paid API calls happen only inside runPaymentChecks on the paid tier.
+    //    Protect these PAID calls hardest with a tight per-user limit.
     const identifiers = extractIdentifiers(analyzedText);
+    if (tier === "paid" && userId && hasVerifiableIdentifier(identifiers)) {
+      const verifyLimit = rateLimit(`verify:user:${userId}`, 10, 60_000);
+      if (!verifyLimit.ok) return tooManyRequests(verifyLimit.retryAfterSec);
+    }
     const payment = await runPaymentChecks({
       identifiers,
       claimedEntity: ai?.claimedEntity,
@@ -162,8 +190,10 @@ export async function POST(request: Request) {
         });
       }
     } catch (e) {
-      console.error("[pii] ephemeral store failed:", e);
+      await captureError(e, { route: "/api/check", event: "pii_store_failed" });
     }
+
+    log.info("check_completed", { route: "/api/check", verdict: result.verdict, tier, signedIn: !!userId });
 
     return Response.json({
       ...result,
@@ -191,7 +221,10 @@ export async function POST(request: Request) {
       },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error.";
-    return Response.json({ error: `Check failed: ${message}` }, { status: 502 });
+    await captureError(err, { route: "/api/check", event: "check_failed" });
+    return Response.json(
+      { error: "We couldn't complete the check right now. Please try again." },
+      { status: 502 },
+    );
   }
 }

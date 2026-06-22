@@ -11,20 +11,24 @@ export default function GrievancePage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
+  const [website, setWebsite] = useState(""); // honeypot
   const [ref, setRef] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setSending(true);
+    setError(null);
     const res = await fetch("/api/privacy/grievance", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, email, message }),
+      body: JSON.stringify({ name, email, message, website }),
     });
-    const data = (await res.json()) as { reference?: string };
+    const data = (await res.json()) as { reference?: string; error?: string };
     setSending(false);
     if (res.ok) setRef(data.reference ?? "received");
+    else setError(data.error ?? (res.status === 429 ? "Too many requests. Please try later." : "Could not submit."));
   }
 
   return (
@@ -60,6 +64,16 @@ export default function GrievancePage() {
         <form onSubmit={submit} className="mt-6 space-y-3">
           <input
             type="text"
+            name="website"
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+            className="absolute left-[-9999px] h-0 w-0 opacity-0"
+          />
+          <input
+            type="text"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -92,6 +106,11 @@ export default function GrievancePage() {
           >
             {sending ? "…" : d.grievanceSubmit}
           </button>
+          {error && (
+            <p role="alert" className="text-sm font-medium text-red-800">
+              {error}
+            </p>
+          )}
         </form>
       )}
     </main>

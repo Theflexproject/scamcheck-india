@@ -9,6 +9,8 @@
  */
 import { submitReport } from "@/checkers/scamdb";
 import { hashReporterRef, SCAM_IDENTIFIER_TYPES, type ScamIdentifierType } from "@/lib/identifier-hash";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { LIMITS, badRequest, contentLengthExceeded, honeypotTripped, payloadTooLarge } from "@/lib/abuse";
 
 export const dynamic = "force-dynamic";
 
@@ -16,21 +18,25 @@ interface ReportRequest {
   type?: string;
   identifier?: string;
   note?: string;
-}
-
-function clientIp(req: Request): string {
-  const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
+  website?: string; // honeypot
 }
 
 export async function POST(req: Request) {
+  if (contentLengthExceeded(req, 64_000)) return payloadTooLarge();
+
+  const ip = clientIp(req);
+  const burst = rateLimit(`report:ip:${ip}`, 8, 60_000);
+  if (!burst.ok) return tooManyRequests(burst.retryAfterSec);
+
   let body: ReportRequest;
   try {
     body = (await req.json()) as ReportRequest;
   } catch {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
+
+  // Honeypot: pretend success for bots, do nothing.
+  if (honeypotTripped(body)) return Response.json({ ok: true, acknowledged: true });
 
   const type = body.type as ScamIdentifierType;
   const identifier = (body.identifier ?? "").trim();
@@ -40,9 +46,11 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
+  if (identifier.length > LIMITS.URL) return badRequest("That value is too long.");
+  const note = typeof body.note === "string" ? body.note.slice(0, LIMITS.NOTE) : undefined;
 
-  const reporterRef = hashReporterRef(clientIp(req));
-  const result = await submitReport({ type, value: identifier, reporterRef, note: body.note });
+  const reporterRef = hashReporterRef(ip);
+  const result = await submitReport({ type, value: identifier, reporterRef, note });
 
   if (!result.ok) {
     if (result.reason === "rate_limited") {

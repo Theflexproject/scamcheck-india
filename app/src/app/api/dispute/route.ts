@@ -9,6 +9,8 @@
  */
 import { submitDispute } from "@/checkers/scamdb";
 import { SCAM_IDENTIFIER_TYPES, type ScamIdentifierType } from "@/lib/identifier-hash";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { LIMITS, badRequest, contentLengthExceeded, honeypotTripped, payloadTooLarge } from "@/lib/abuse";
 
 export const dynamic = "force-dynamic";
 
@@ -16,9 +18,14 @@ interface DisputeRequest {
   type?: string;
   identifier?: string;
   reason?: string;
+  website?: string; // honeypot
 }
 
 export async function POST(req: Request) {
+  if (contentLengthExceeded(req, 64_000)) return payloadTooLarge();
+  const burst = rateLimit(`dispute:ip:${clientIp(req)}`, 6, 60_000);
+  if (!burst.ok) return tooManyRequests(burst.retryAfterSec);
+
   let body: DisputeRequest;
   try {
     body = (await req.json()) as DisputeRequest;
@@ -26,15 +33,18 @@ export async function POST(req: Request) {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
+  if (honeypotTripped(body)) return Response.json({ ok: true, acknowledged: true });
+
   const type = body.type as ScamIdentifierType;
   const identifier = (body.identifier ?? "").trim();
-  const reason = (body.reason ?? "").trim();
+  const reason = (body.reason ?? "").trim().slice(0, LIMITS.MESSAGE);
   if (!SCAM_IDENTIFIER_TYPES.includes(type) || !identifier || !reason) {
     return Response.json(
       { error: "Provide the identifier (type + value) and a reason for the dispute." },
       { status: 400 },
     );
   }
+  if (identifier.length > LIMITS.URL) return badRequest("That value is too long.");
 
   const result = await submitDispute({ type, value: identifier, reason });
   if (!result.ok) {

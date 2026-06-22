@@ -19,6 +19,7 @@ export default function ReportForm({ locale }: { locale: Locale }) {
   const [type, setType] = useState<IdType>("number");
   const [value, setValue] = useState("");
   const [note, setNote] = useState("");
+  const [website, setWebsite] = useState(""); // honeypot — humans leave empty
   const [disputeMode, setDisputeMode] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
 
@@ -31,14 +32,14 @@ export default function ReportForm({ locale }: { locale: Locale }) {
         const res = await fetch("/api/dispute", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type, identifier: value.trim(), reason: note.trim() || "disputed" }),
+          body: JSON.stringify({ type, identifier: value.trim(), reason: note.trim() || "disputed", website }),
         });
         setStatus(res.ok ? "disputed" : "error");
       } else {
         const res = await fetch("/api/report", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type, identifier: value.trim(), note: note.trim() || undefined }),
+          body: JSON.stringify({ type, identifier: value.trim(), note: note.trim() || undefined, website }),
         });
         const data = (await res.json()) as { ok?: boolean; alreadyReported?: boolean };
         if (res.status === 429) setStatus("rate_limited");
@@ -87,6 +88,17 @@ export default function ReportForm({ locale }: { locale: Locale }) {
       <p className="mt-1 text-sm text-gray-600">{r.intro}</p>
 
       <form onSubmit={submit} className="mt-4 space-y-3">
+        {/* Honeypot: hidden from users; bots fill it and get silently dropped. */}
+        <input
+          type="text"
+          name="website"
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+          className="absolute left-[-9999px] h-0 w-0 opacity-0"
+        />
         <div>
           <span className="text-sm font-medium text-gray-800">{r.typeLabel}</span>
           <div className="mt-2 flex flex-wrap gap-2">
