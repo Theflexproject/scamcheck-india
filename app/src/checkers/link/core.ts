@@ -252,3 +252,42 @@ export function domainAgeToEvidence({ ageDays, domain, lookalike }: DomainAgeInp
     ),
   ];
 }
+
+/** Established domain age (in days) above which a clean domain is "established". */
+export const ESTABLISHED_DOMAIN_DAYS = 365;
+
+export interface CleanDomainInput {
+  /** Registrable domain. */
+  domain: string;
+  /** Domain age in days from RDAP, or null if unknown. */
+  ageDays: number | null;
+  /** Reputation sources that AFFIRMATIVELY cleared the URL (e.g. Safe Browsing no-match). */
+  cleanSources: string[];
+  /** Whether any risk evidence was produced for this URL. */
+  hasRisk: boolean;
+}
+
+/**
+ * POSITIVE verification for a clean, established domain: NOT on any blocklist AND
+ * registered > 1 year ago AND no risk signals at all. Emitted at `high` severity
+ * so the Verdict Engine can reach SAFE (rulebook: "established domain with clean
+ * reputation"). Conservative: requires both an affirmative clean source and an
+ * established age — absence of flags alone never qualifies.
+ */
+export function cleanDomainPositiveEvidence(input: CleanDomainInput): Evidence[] {
+  if (input.hasRisk) return [];
+  if (input.cleanSources.length === 0) return [];
+  if (input.ageDays === null || input.ageDays <= ESTABLISHED_DOMAIN_DAYS) return [];
+
+  const years = Math.max(1, Math.floor(input.ageDays / 365));
+  return [
+    {
+      source: "link",
+      signal: "domain_clean_established",
+      severity: "high",
+      polarity: "positive",
+      detail: `The domain ${input.domain} is an established website (registered about ${years} year(s) ago) and is not flagged by ${input.cleanSources.join(" or ")}.`,
+      citation: "Domain age + reputation",
+    },
+  ];
+}

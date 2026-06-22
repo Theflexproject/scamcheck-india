@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  cleanDomainPositiveEvidence,
   detectBrandLookalike,
   domainAgeToEvidence,
   extractUrls,
@@ -145,5 +146,39 @@ describe("link evidence -> Verdict Engine (acceptance criteria)", () => {
     const result = decideVerdict(evidence);
     expect(result.verdict).toBe("CAUTION");
     expect(result.reasons.some((r) => r.toLowerCase().includes("paytm"))).toBe(true);
+  });
+
+  it("clean, established domain (cleared + >1yr) -> strong positive -> SAFE", () => {
+    const evidence = cleanDomainPositiveEvidence({
+      domain: "apple.com",
+      ageDays: 14000,
+      cleanSources: ["Google Safe Browsing", "VirusTotal"],
+      hasRisk: false,
+    });
+    expect(evidence[0].polarity).toBe("positive");
+    expect(evidence[0].severity).toBe("high");
+    expect(decideVerdict(evidence).verdict).toBe("SAFE");
+  });
+});
+
+describe("cleanDomainPositiveEvidence — conservative gating (never false SAFE)", () => {
+  const base = { domain: "x.com", ageDays: 5000, cleanSources: ["Google Safe Browsing"], hasRisk: false };
+
+  it("emits a high positive when clean + established", () => {
+    expect(cleanDomainPositiveEvidence(base)[0].severity).toBe("high");
+  });
+  it("emits nothing if any risk is present", () => {
+    expect(cleanDomainPositiveEvidence({ ...base, hasRisk: true })).toEqual([]);
+  });
+  it("emits nothing if no source affirmatively cleared it", () => {
+    expect(cleanDomainPositiveEvidence({ ...base, cleanSources: [] })).toEqual([]);
+  });
+  it("emits nothing for a young or unknown-age domain", () => {
+    expect(cleanDomainPositiveEvidence({ ...base, ageDays: 200 })).toEqual([]);
+    expect(cleanDomainPositiveEvidence({ ...base, ageDays: null })).toEqual([]);
+  });
+  it("a clean domain alone (no positive, e.g. unknown age) -> COULD_NOT_VERIFY, never SAFE", () => {
+    const ev = cleanDomainPositiveEvidence({ ...base, ageDays: null });
+    expect(decideVerdict(ev).verdict).toBe("COULD_NOT_VERIFY");
   });
 });

@@ -10,8 +10,8 @@
 
 - **Project:** ScamCheck India
 - **Current phase:** ✅ Phases 1–9 (hardening) COMPLETE + **pushed to GitHub**. ▶️ Next: **STAGING deploy to Vercel** (private, test keys).
-- **Overall progress:** Full hardened product, committed + pushed to private GitHub remote. Ready to connect to Vercel for a staging deploy. **122 passing tests.**
-- **Last updated:** 2026-06-22 (session 12) — Deploy prep: confirmed no secrets tracked (only `.env.example`; `app/.env` gitignored); set retention cron to plan-safe daily (`app/vercel.json`); pushed all 18 commits to `https://github.com/Theflexproject/scamcheck-india.git` (branch `main`, private). Deploy checklist produced for the founder. Public launch still gated on KYC + lawyer review.
+- **Overall progress:** Full hardened product, pushed to private GitHub. Verdict-engine correctness fixes applied. **130 passing tests.**
+- **Last updated:** 2026-06-22 (session 13) — Verdict-engine correctness fixes: (BUG 1) link checkers now emit POSITIVE evidence for clean, established domains (cleared by Safe Browsing/VirusTotal + >1yr old) → reputable URLs reach SAFE instead of COULD_NOT_VERIFY; (BUG 2) AI no longer emits link/URL risk (prompt + hard filter) — URL risk comes only from the link checkers. Verified live: apple.com/in & google.com → SAFE, testsafebrowsing phishing → HIGH_RISK, plain text → COULD_NOT_VERIFY.
 
 ## ▶️ NEXT ACTION (start here)
 
@@ -166,6 +166,8 @@
 - 2026-06-22 (Phase 9): **Rate limiting is in-memory per-process** (`lib/rate-limit.ts`) — correct for a single instance / warm Vercel function pool; for multi-instance prod, swap the store for Upstash Redis / Vercel KV (same interface). Verification (paid) calls are throttled hardest.
 - 2026-06-22 (Phase 9): **Logs never contain raw PII.** `lib/logger.ts` redacts an allowlist of PII keys and only logs metadata/verdicts/hashes. **Sentry is optional + env-gated** via a dynamic import so the build never depends on it (enable: `npm i @sentry/nextjs` + set `SENTRY_DSN`).
 - 2026-06-22 (Phase 9): **Bot protection = honeypot + rate limits** (no CAPTCHA/third-party). Public forms carry a hidden `website` field; a filled value is treated as a bot and silently dropped.
+- 2026-06-22 (fix): **Link checkers emit POSITIVE evidence for clean, established domains.** `cleanDomainPositiveEvidence` (in `link/core.ts`) emits a `high` positive when: zero risk signals + an affirmative clean source (Safe Browsing no-match or a clean VirusTotal report) + domain age > 365 days. Lets a reputable URL reach SAFE per the rulebook. Still conservative: absence of flags alone (e.g. unknown age) never qualifies → COULD_NOT_VERIFY, never a false SAFE.
+- 2026-06-22 (fix): **The AI module must NOT assess links/URLs/domains** (BUG 2). URL risk comes only from the dedicated link checkers. Enforced by (a) prompt instruction + removing `suspicious_link`/`lookalike_or_misspelled_brand` from the AI signal list, and (b) a hard filter `isUnsupportedAiSignal` that drops any AI signal matching url/link/phish/lookalike/domain/website.
 - 2024: Verification layer (UPI/bank name-match) **pulled into v1** (was v1.1) — it's the moat, shouldn't wait.
 - 2024: DPDP handled via **segregated storage** — ephemeral PII store + 1-year anonymized log store.
 - 2024: Verdict taxonomy fixed at **Safe / Caution / High Risk / Could Not Verify** (never "scam" about named parties).
@@ -173,6 +175,7 @@
 
 ## 📌 SESSION LOG (newest first — one line each)
 
+- Session 13 (2026-06-22): Verdict-engine correctness fixes — BUG 1: link checkers emit positive evidence for clean established domains (reputable URLs now SAFE, not COULD_NOT_VERIFY); BUG 2: AI no longer emits link/URL risk (prompt + hard filter). 8 new tests (130 total). Live-verified apple/google → SAFE, phishing → HIGH_RISK, plain text → COULD_NOT_VERIFY. Investigation confirmed all link providers ran for apple.com but emitted nothing on clean/old domains (root cause). UI untouched.
 - Session 12 (2026-06-22): Staging deploy prep — verified no secrets tracked (only .env.example; app/.env gitignored), set retention cron to plan-safe daily, pushed all commits to private GitHub remote (Theflexproject/scamcheck-india, branch main). Produced deploy checklist (env var names, cron, TEST-vs-LIVE). Next: founder connects Vercel (Root Directory = app) for staging deploy.
 - Session 11 (2026-06-22): Built Phase 9 hardening — shared rate limiter (per-IP + per-user; verification hardest) across check/report/dispute/payment/grievance; input size caps + honeypot bot protection; error.tsx/not-found.tsx + friendlier errors; structured PII-free logger + Sentry-ready captureError. 10 new tests (122 total). Live-verified 429s, 400/413 size rejects, honeypot drop, no PII in logs. Deploy + lawyer review remain. Next: Phase 9 launch prep (deploy).
 - Session 10 (2026-06-22): Built Phase 8b (DPDP) — bilingual consent banner + privacy/grievance pages, encrypted ephemeral pii_blobs (60-min TTL) wired into /api/check, retention purge cron (≥1yr log floor), data-principal rights (access/correct/erase) + UI, grievance intake, 72-hr breach capability + DPBI/user templates. Migration 0003 applied. 8 new tests (112 total). Live-verified encryption (no plaintext), purge, and auth/secret gating. Phase 8 fully complete. Next: Phase 9 hardening & launch.

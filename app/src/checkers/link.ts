@@ -10,6 +10,7 @@
  */
 import type { Evidence } from "@/lib/types";
 import {
+  cleanDomainPositiveEvidence,
   detectBrandLookalike,
   domainAgeToEvidence,
   extractUrls,
@@ -29,6 +30,10 @@ interface ProviderResult {
   status: ProviderStatus;
   reason?: string;
   evidence: Evidence[];
+  /** Domain age in days (RDAP provider only). */
+  ageDays?: number;
+  /** Set by a reputation provider that AFFIRMATIVELY cleared the URL. */
+  cleanSource?: string;
 }
 
 export interface LinkCheckOutcome {
@@ -73,7 +78,12 @@ async function virusTotal(url: string): Promise<ProviderResult> {
       data?: { attributes?: { last_analysis_stats?: VtStats } };
     };
     const stats = data.data?.attributes?.last_analysis_stats ?? {};
-    return { provider: name, status: "ran", evidence: virusTotalStatsToEvidence(stats) };
+    const evidence = virusTotalStatsToEvidence(stats);
+    const total =
+      (stats.malicious ?? 0) + (stats.suspicious ?? 0) + (stats.harmless ?? 0) + (stats.undetected ?? 0);
+    // A real, clean report (engines scanned it and none flagged it) is affirmative.
+    const cleanSource = evidence.length === 0 && total > 0 ? "VirusTotal" : undefined;
+    return { provider: name, status: "ran", evidence, cleanSource };
   } catch (e) {
     return { provider: name, status: "error", reason: errMsg(e), evidence: [] };
   }
@@ -102,7 +112,10 @@ async function googleSafeBrowsing(url: string): Promise<ProviderResult> {
     );
     if (!res.ok) return { provider: name, status: "error", reason: `HTTP ${res.status}`, evidence: [] };
     const data = (await res.json()) as { matches?: { threatType?: string }[] };
-    return { provider: name, status: "ran", evidence: safeBrowsingMatchesToEvidence(data.matches ?? []) };
+    const evidence = safeBrowsingMatchesToEvidence(data.matches ?? []);
+    // No match = affirmatively not on Google's blocklist.
+    const cleanSource = evidence.length === 0 ? "Google Safe Browsing" : undefined;
+    return { provider: name, status: "ran", evidence, cleanSource };
   } catch (e) {
     return { provider: name, status: "error", reason: errMsg(e), evidence: [] };
   }
@@ -227,7 +240,7 @@ async function domainAge(url: string): Promise<ProviderResult> {
     if (!reg) return { provider: name, status: "ran", reason: "no registration date", evidence: [] };
     const ageDays = (Date.now() - new Date(reg).getTime()) / 86_400_000;
     const evidence = domainAgeToEvidence({ ageDays, domain, lookalike: detectBrandLookalike(host) });
-    return { provider: name, status: "ran", evidence };
+    return { provider: name, status: "ran", evidence, ageDays };
   } catch (e) {
     return { provider: name, status: "error", reason: errMsg(e), evidence: [] };
   }
@@ -245,11 +258,31 @@ export async function runLinkChecks(url: string): Promise<ProviderResult[]> {
     phishTank(url),
     domainAge(url),
   ]);
-  return settled.map((s, i) =>
+  const results: ProviderResult[] = settled.map((s, i) =>
     s.status === "fulfilled"
       ? s.value
       : { provider: `provider_${i}`, status: "error" as const, reason: errMsg(s.reason), evidence: [] },
   );
+
+  // Synthesize POSITIVE verification for a clean, established domain (no risk
+  // signals + affirmatively cleared by a reputation source + > 1 year old).
+  const host = hostnameOf(url);
+  if (host) {
+    const hasRisk = results.some((r) => r.evidence.some((e) => e.polarity === "risk"));
+    const cleanSources = results.map((r) => r.cleanSource).filter((s): s is string => !!s);
+    const ageDays = results.find((r) => r.provider === "rdap_domain_age")?.ageDays ?? null;
+    const positive = cleanDomainPositiveEvidence({
+      domain: registrableDomain(host),
+      ageDays,
+      cleanSources,
+      hasRisk,
+    });
+    if (positive.length > 0) {
+      results.push({ provider: "reputation_positive", status: "ran", evidence: positive });
+    }
+  }
+
+  return results;
 }
 
 /**

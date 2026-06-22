@@ -43,8 +43,13 @@ OTHER COMMON INDIA SCAM SIGNALS (use a clear snake_case key, severity per the gu
 - authority_impersonation, urgency_pressure, account_or_kyc_suspension_threat, utility_disconnection_threat,
   task_reward_deposit (pay-to-earn / prepaid task tiers), predatory_loan_permissions, upi_collect_to_receive,
   qr_code_to_receive, payment_to_personal_account_for_company, lottery_or_prize_win, job_offer_upfront_fee,
-  customs_clearance_fee, suspicious_link, lookalike_or_misspelled_brand, unrealistic_returns, grammar_or_spelling_errors.
+  customs_clearance_fee, unrealistic_returns, grammar_or_spelling_errors.
 - "names_real_party": set this (polarity "risk", severity "low") if the input makes claims ABOUT a specific named real business, bank, person, or government agency. This tells the engine to be defamation-careful.
+
+DO NOT ASSESS LINKS/URLs/DOMAINS. Link and domain safety is decided ONLY by dedicated link checkers
+(Google Safe Browsing, VirusTotal, URLScan, domain-age), NEVER by you. Do not emit any signal about a
+URL/link/website/domain being suspicious, phishing, malicious, or a lookalike. If the input is just a
+URL with no other scam content, return {"evidence": []} — the link checkers handle it.
 
 SEVERITY GUIDE:
 - critical: unambiguous fraud mechanic (e.g. PIN-to-receive instruction).
@@ -83,6 +88,17 @@ function toSlug(s: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+/**
+ * Hard guard (defense in depth): the AI must NOT assess links/URLs/domains — that
+ * is the link checkers' job (BUG 2). Drop any signal that claims link/URL risk so
+ * a stray model guess like "suspicious_link" can never reach the verdict.
+ */
+const UNSUPPORTED_AI_SIGNAL_RE = /(?:^|_)(?:url|link|phish|phishing|lookalike|domain|website|malicious_site)(?:_|$)/;
+
+export function isUnsupportedAiSignal(signal: string): boolean {
+  return UNSUPPORTED_AI_SIGNAL_RE.test(signal);
+}
+
 /** Validate + normalize the model's raw items into trustworthy Evidence. */
 function normalize(items: RawItem[]): Evidence[] {
   const out: Evidence[] = [];
@@ -90,6 +106,8 @@ function normalize(items: RawItem[]): Evidence[] {
     const detail = typeof it.detail === "string" ? it.detail.trim() : "";
     const signal = typeof it.signal === "string" ? toSlug(it.signal) : "";
     if (!detail || !signal) continue;
+    // The AI never owns link/URL risk — strip any such signal it emits anyway.
+    if (isUnsupportedAiSignal(signal)) continue;
 
     const severity = (typeof it.severity === "string" && SEVERITY_SET.has(it.severity)
       ? it.severity
