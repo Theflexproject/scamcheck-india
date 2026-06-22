@@ -13,9 +13,11 @@ touch `audit_logs` — the 1-year retention is a DPDP mandate.
 ## Scheduling the purge
 
 ### Option A — Vercel Cron (configured)
-`app/vercel.json` runs `GET /api/cron/purge` hourly. The endpoint is protected by
-`CRON_SECRET` (Vercel sends `Authorization: Bearer <CRON_SECRET>`). Note: Vercel **Hobby**
-allows only daily crons — use **Pro** for hourly, or use Option B for frequent PII purges.
+`app/vercel.json` runs `GET /api/cron/purge` **daily at 03:00 UTC** (`0 3 * * *`) — works on
+every Vercel plan (Hobby allows only daily crons). The endpoint is protected by `CRON_SECRET`
+(Vercel sends `Authorization: Bearer <CRON_SECRET>`). On **Pro** you can raise the frequency
+(e.g. hourly `0 * * * *`). Because the ephemeral PII TTL is 60 min, prefer **Option B** for the
+frequent PII purge and let the Vercel cron be the daily 1-year-floor backstop.
 
 ### Option B — Supabase pg_cron (recommended for the ephemeral PII purge)
 Run the fast PII purge every 15 minutes directly in Postgres:
