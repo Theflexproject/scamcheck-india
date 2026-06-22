@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Locale } from "@/lib/i18n";
 import { getStrings } from "@/lib/i18n";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import PrivacyControls from "./PrivacyControls";
 
 interface Me {
   signedIn: boolean;
@@ -211,6 +212,8 @@ export default function AccountPanel({ locale }: { locale: Locale }) {
           {status === "paid" && <p className="mt-2 text-sm font-medium text-green-800">{a.paymentSuccess}</p>}
           {status === "error" && <p className="mt-2 text-sm font-medium text-red-800">{a.paymentFailed}</p>}
           <p className="mt-2 text-xs text-gray-400">{a.testModeNote}</p>
+
+          <PrivacyControls locale={locale} />
         </div>
       )}
     </section>

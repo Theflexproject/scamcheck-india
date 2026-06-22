@@ -9,20 +9,23 @@
 ## 🎯 CURRENT STATUS
 
 - **Project:** ScamCheck India
-- **Current phase:** ✅ Phases 1–7 + **8a COMPLETE**. ▶️ Next: **Phase 8b — DPDP compliance** (split out of Phase 8).
-- **Overall progress:** Full flow + auth + paid tiers + Razorpay payments. Server-side tier enforcement. **104 passing tests.**
-- **Last updated:** 2026-06-21 (session 9) — Built Phase 8a: Supabase magic-link auth, free/paid tiers enforced SERVER-SIDE (entitlements table; client can't set tier), Razorpay orders + signature-verified payments + webhook. Live-verified: order creation (test keys), 401s on payment endpoints when unauthenticated, /api/check tier=free + cost-gated when signed out. **Phase 8b (DPDP) remains.**
+- **Current phase:** ✅ Phases 1–8 all **COMPLETE** (8a + 8b done). ▶️ Next: **Phase 9 — Hardening & launch prep**.
+- **Overall progress:** End-to-end product: input → multi-checker → Verdict Engine → bilingual result + playbook; auth + paid tiers + Razorpay; full DPDP (consent, segregated storage + retention jobs, rights, grievance, breach). **112 passing tests.**
+- **Last updated:** 2026-06-22 (session 10) — Built Phase 8b (DPDP): itemized bilingual consent banner + privacy/grievance pages; encrypted ephemeral `pii_blobs` store (60-min TTL) + retention purge cron (≥1yr logs floor); data-principal rights (access/correct/erase) endpoints + UI; grievance intake; 72-hr breach capability + DPBI/user templates. Live-verified on Supabase: PII encrypted (no plaintext), purge deletes expired blobs, auth/secret gating on all sensitive endpoints.
 
 ## ▶️ NEXT ACTION (start here)
 
-**Begin Phase 8b — DPDP compliance** (the rest of BUILD_PLAN.md Phase 8):
-1. Itemized, plain-language **consent notice** + **privacy notice** (English + Hindi), with rights + how to complain to DPBI.
-2. **Segregated-storage retention jobs**: purge `pii_blobs` past TTL; keep `audit_logs` ≥1 year (retention already designed in schema — implement the purge job + write the ephemeral PII path that actually uses `pii_blobs`).
-3. **Grievance-officer contact** published; **72-hr breach-report** capability/runbook.
-4. Data-principal rights: access / correction / erasure flow.
-**Done when:** consent + retention + (already-built) payments work; data flows match the DPDP rules in CLAUDE.md.
+**Begin Phase 9 — Hardening & launch prep** (see BUILD_PLAN.md):
+1. Rate limiting (move the in-memory limiters to a shared store), error states, abuse handling, logging/monitoring.
+2. **Lawyer review** of verdict copy, disclaimers, data policy, the remediation playbook, and the privacy notice (this is an open blocker — schedule it).
+3. Deploy to Vercel.
+**Done when:** stable, reviewed, deployed.
 
-> ⚠️ Phase 8a manual/founder steps before paid flow is fully live: (a) configure Supabase **email/SMTP** so magic links actually deliver (default email is rate-limited); (b) Razorpay **Checkout** + the verify handler need a real browser to test end-to-end (server order-create + signature verify are done/tested); (c) set `RAZORPAY_WEBHOOK_SECRET` + configure the webhook in the Razorpay dashboard; (d) live KYC-activated Razorpay keys before production.
+> ⚠️ Pre-launch manual/founder steps accumulated (NOT blockers for code):
+> - Supabase **email/SMTP** for magic-link delivery (8a); Razorpay **Checkout** browser E2E + `RAZORPAY_WEBHOOK_SECRET` + live KYC keys (8a); Razorpay **Validate-VPA** activation + Cashfree keys + `RAZORPAYX_LIVE` (5).
+> - Production secrets: `SCAMDB_HASH_SECRET` (7), `PII_ENCRYPTION_KEY`, `CRON_SECRET`, `ADMIN_SECRET` (8b).
+> - Appoint a real **Grievance Officer** (placeholder in `lib/consent.ts`); choose one retention scheduler (Vercel Cron hourly needs Pro, OR Supabase pg_cron — see `docs/dpdp-retention.md`).
+> - **Lawyer review** of all user-facing legal copy + the privacy notice draft (`docs/privacy-policy-draft.md`).
 
 > Phase-5 live-API follow-up (founder, optional): request Razorpay "Validate VPA" activation; add `CASHFREE_CLIENT_ID/SECRET`; set `RAZORPAYX_LIVE=true` after RazorpayX KYC.
 > Phase-7 prod note: set a real `SCAMDB_HASH_SECRET` (the identifier-hash pepper) before production — dev uses an insecure fallback.
@@ -80,9 +83,18 @@
   - **Payments (Razorpay):** `lib/razorpay.ts` (orders + HMAC signature verify, fail-closed). `/api/payment/order` (auth, server-side amounts), `/api/payment/verify` (signature-verified → grant entitlement, idempotent, ownership-checked), `/api/payment/webhook` (X-Razorpay-Signature verified). `/api/me` for the account UI. Products: deep check ₹49, monthly pass ₹199.
   - **104 tests (10 new):** Razorpay signature verify (valid/tampered/missing-secret, webhook), `resolveTier`/`hasActivePass`. **Live-verified:** Razorpay order created with test keys; `/api/payment/*` → 401 unauthenticated; `/api/check` signed-out → tier free + cost-gated; homepage SSRs the account panel.
 
+- [x] **Phase 8b COMPLETE — DPDP compliance.**
+  - **Consent:** itemized, plain-language, bilingual `ConsentBanner` at the point of collection with explicit affirmative action (no pre-tick); itemized purposes in `lib/consent.ts` (versioned); recorded in `user_consents` via `/api/privacy/consent`. Privacy notice page `/privacy` (draft + LAWYER-REVIEW banner) + `docs/privacy-policy-draft.md`.
+  - **Segregated storage:** `/api/check` now writes an anonymized `checks` row + the raw input to the EPHEMERAL `pii_blobs` store, **AES-256-GCM encrypted** (`lib/crypto-pii.ts`), TTL 60 min. Anonymized `audit_logs` retained ≥1 year (unchanged).
+  - **Retention jobs:** `lib/retention.ts` + `GET/POST /api/cron/purge` (Bearer `CRON_SECRET`, fail-closed) purges expired `pii_blobs` and enforces the 1-year floor on `audit_logs`/`checks`. `app/vercel.json` cron (hourly) + Supabase pg_cron alternative in `docs/dpdp-retention.md`.
+  - **Rights:** `/api/privacy/{data,correct,erase}` + `PrivacyControls` UI. **Erasure deletes profile/entitlements + the auth user (email) but PRESERVES the anonymized 1-year logs.**
+  - **Grievance:** `grievances` table + `/api/privacy/grievance` intake + `/grievance` page; published Grievance Officer (placeholder) + DPBI escalation.
+  - **Breach:** `breach_events` table + `lib/breach.ts` (pure, tested) + `/api/admin/breach` (Bearer `ADMIN_SECRET`) returns filled DPBI + user notifications with `hoursRemaining`; runbook `docs/dpbi-breach-notification-template.md`.
+  - Migration `0003` applied to live Supabase. **112 tests (8 new):** PII encryption round-trip/tamper, breach template/window. **Live-verified:** PII stored encrypted (no plaintext), purge deletes expired blobs, 401 on cron/breach/rights without secret/auth, grievance + consent recorded.
+
 ## 🚧 IN PROGRESS
 
-- [ ] **Phase 8b — DPDP compliance** (NOT started): consent/privacy notices, retention/purge jobs, grievance officer, breach-reporting, data-principal rights.
+- (nothing — Phases 1–8 complete; Phase 9 not yet started)
 
 ## ⛔ BLOCKERS / OPEN DEPENDENCIES
 
@@ -121,6 +133,9 @@
 - 2026-06-22 (Phase 8a): **Tier is server-derived, never client-supplied.** Removed the `tier` body flag from `/api/check`; tier comes from the authenticated user's `entitlements` row (`resolveTier`). Cost-gated Phase-5 verification runs only for verified paid users (CLAUDE.md #6).
 - 2026-06-22 (Phase 8a): **Entitlement granted only after server-side payment verification.** Razorpay Checkout signature (`order|payment` HMAC) is verified in `/api/payment/verify` (ownership-checked, idempotent) and via a signature-verified webhook; never on the client's word. Both fail closed without the secret.
 - 2026-06-22 (Phase 8a): **Auth = Supabase magic link** (passwordless). Session refreshed in `src/middleware.ts`. NOTE: magic-link email delivery depends on Supabase SMTP config (manual/founder step); Razorpay Checkout E2E needs a browser. Server pieces (order create, signature verify, grant, 401 enforcement) are built + verified.
+- 2026-06-22 (Phase 8b): **Segregated storage actually implemented.** `/api/check` creates an anonymized `checks` row (no PII) + writes raw input to the encrypted ephemeral `pii_blobs` (AES-256-GCM, 60-min TTL). Retention job purges expired PII + enforces the ≥1-year floor on anonymized logs. Two stores, never mixed.
+- 2026-06-22 (Phase 8b): **Erasure preserves the mandated logs.** `/api/privacy/erase` deletes profile + entitlements + the Supabase auth user (email), but NEVER `audit_logs` (anonymized, retained ≥1yr by DPDP). Payments kept as financial records, de-linked.
+- 2026-06-22 (Phase 8b): **Remediation/legal/privacy copy is human-maintained, not model-generated**, and the privacy notice + grievance-officer appointment are flagged for lawyer review. Grievance Officer + DPBI escalation published; 72-hr breach capability built (not just a doc).
 - 2024: Verification layer (UPI/bank name-match) **pulled into v1** (was v1.1) — it's the moat, shouldn't wait.
 - 2024: DPDP handled via **segregated storage** — ephemeral PII store + 1-year anonymized log store.
 - 2024: Verdict taxonomy fixed at **Safe / Caution / High Risk / Could Not Verify** (never "scam" about named parties).
@@ -128,6 +143,7 @@
 
 ## 📌 SESSION LOG (newest first — one line each)
 
+- Session 10 (2026-06-22): Built Phase 8b (DPDP) — bilingual consent banner + privacy/grievance pages, encrypted ephemeral pii_blobs (60-min TTL) wired into /api/check, retention purge cron (≥1yr log floor), data-principal rights (access/correct/erase) + UI, grievance intake, 72-hr breach capability + DPBI/user templates. Migration 0003 applied. 8 new tests (112 total). Live-verified encryption (no plaintext), purge, and auth/secret gating. Phase 8 fully complete. Next: Phase 9 hardening & launch.
 - Session 9 (2026-06-22): Built Phase 8a — Supabase magic-link auth + middleware, free/paid tiers enforced server-side (entitlements table; client tier flag removed), Razorpay orders + signature-verified payments + webhook + /api/me. 10 new tests (104 total). Live-verified order creation (test keys), 401 enforcement, signed-out tier=free/cost-gated. Phase 8b (DPDP) remains. Next: Phase 8b.
 - Session 8 (2026-06-21): Built Phase 7 — scam DB cross-check + report/dispute flows (hashed identifiers, corroboration-scaled severity, provenance, dedup, rate-limit, takedown). New provenance table + moderation enum migrated to live Supabase. 20 new tests (94 total). Live-verified escalation (1→CAUTION, 5→HIGH_RISK), dispute down-weighting, dedup. Next: Phase 8 compliance & accounts.
 - Session 7 (2026-06-21): Built Phase 6 — accessible bilingual (EN/HI) result UI (icon+text verdict badge, reasons w/ citations, bilingual disclaimers) + "what to do now" playbook from a maintained content register (pre-loss vs golden-hour branch; 1930/NCRP/bank/RBI CMS/Zero-FIR, each with source + last-verified date). tsc+eslint+build clean; SSR + API contract verified. Next: Phase 7 scam DB + reports.

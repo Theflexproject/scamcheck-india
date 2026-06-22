@@ -39,6 +39,40 @@ export interface Strings {
   reviewNote: string;
   report: ReportStrings;
   account: AccountStrings;
+  dpdp: DpdpStrings;
+}
+
+export interface DpdpStrings {
+  consentTitle: string;
+  consentIntro: string;
+  consentAccept: string;
+  consentDecline: string;
+  consentMore: string;
+  privacyTitle: string;
+  privacyLawyerNote: string;
+  whatWeCollect: string;
+  forWhat: string;
+  yourRights: string;
+  grievanceTitle: string;
+  grievanceIntro: string;
+  officerLabel: string;
+  responseWindow: string;
+  dpbiNote: string;
+  nameLabel: string;
+  emailLabel: string;
+  messageLabel: string;
+  grievanceSubmit: string;
+  grievanceThanks: string;
+  rightsTitle: string;
+  rightsView: string;
+  rightsCorrect: string;
+  rightsErase: string;
+  rightsEraseConfirm: string;
+  displayNameLabel: string;
+  save: string;
+  saved: string;
+  erased: string;
+  back: string;
 }
 
 export interface AccountStrings {
@@ -165,6 +199,41 @@ const en: Strings = {
     paymentFailed: "Payment could not be completed.",
     testModeNote: "Payments are in test mode.",
   },
+  dpdp: {
+    consentTitle: "Your privacy",
+    consentIntro:
+      "Before we check this, we need your consent to process what you submit. We store your raw input encrypted only briefly, then auto-delete it.",
+    consentAccept: "I agree, continue",
+    consentDecline: "No thanks",
+    consentMore: "Read the full privacy notice",
+    privacyTitle: "Privacy notice",
+    privacyLawyerNote: "DRAFT — pending legal review before launch.",
+    whatWeCollect: "What we collect & how long we keep it",
+    forWhat: "Used for",
+    yourRights: "Your rights",
+    grievanceTitle: "Grievance redressal",
+    grievanceIntro:
+      "Have a privacy concern or a request we haven't resolved? Contact our Grievance Officer.",
+    officerLabel: "Grievance Officer",
+    responseWindow: "We aim to respond within",
+    dpbiNote: "If unresolved, you may complain to the Data Protection Board of India (DPBI).",
+    nameLabel: "Your name",
+    emailLabel: "Your email",
+    messageLabel: "Your concern",
+    grievanceSubmit: "Submit grievance",
+    grievanceThanks: "Received. We'll get back to you. Reference:",
+    rightsTitle: "Your data & privacy",
+    rightsView: "View my data",
+    rightsCorrect: "Correct my details",
+    rightsErase: "Erase my account",
+    rightsEraseConfirm:
+      "This permanently deletes your account and personal data. Anonymized fraud-prevention logs are kept for the legally required period. Continue?",
+    displayNameLabel: "Display name",
+    save: "Save",
+    saved: "Saved.",
+    erased: "Your account and personal data have been erased.",
+    back: "Back to ScamCheck",
+  },
 };
 
 const hi: Strings = {
@@ -247,6 +316,41 @@ const hi: Strings = {
     paymentSuccess: "भुगतान सफल — गहरी जाँच अनलॉक।",
     paymentFailed: "भुगतान पूरा नहीं हो सका।",
     testModeNote: "भुगतान परीक्षण मोड में हैं।",
+  },
+  dpdp: {
+    consentTitle: "आपकी निजता",
+    consentIntro:
+      "जाँच से पहले, आपके द्वारा भेजी गई जानकारी को संसाधित करने के लिए हमें आपकी सहमति चाहिए। आपका मूल इनपुट केवल थोड़े समय के लिए एन्क्रिप्टेड रखा जाता है, फिर अपने-आप हट जाता है।",
+    consentAccept: "मैं सहमत हूँ, जारी रखें",
+    consentDecline: "नहीं, धन्यवाद",
+    consentMore: "पूरी निजता सूचना पढ़ें",
+    privacyTitle: "निजता सूचना",
+    privacyLawyerNote: "ड्राफ़्ट — लॉन्च से पहले कानूनी समीक्षा बाकी।",
+    whatWeCollect: "हम क्या एकत्र करते हैं और कितने समय तक रखते हैं",
+    forWhat: "किसके लिए",
+    yourRights: "आपके अधिकार",
+    grievanceTitle: "शिकायत निवारण",
+    grievanceIntro:
+      "कोई निजता संबंधी चिंता या अनसुलझा अनुरोध है? हमारे शिकायत अधिकारी से संपर्क करें।",
+    officerLabel: "शिकायत अधिकारी",
+    responseWindow: "हम इतने समय में जवाब देने का प्रयास करते हैं:",
+    dpbiNote: "यदि समाधान न हो, तो आप भारतीय डेटा संरक्षण बोर्ड (DPBI) से शिकायत कर सकते हैं।",
+    nameLabel: "आपका नाम",
+    emailLabel: "आपका ईमेल",
+    messageLabel: "आपकी चिंता",
+    grievanceSubmit: "शिकायत भेजें",
+    grievanceThanks: "प्राप्त हुई। हम आपसे संपर्क करेंगे। संदर्भ:",
+    rightsTitle: "आपका डेटा और निजता",
+    rightsView: "मेरा डेटा देखें",
+    rightsCorrect: "मेरा विवरण सुधारें",
+    rightsErase: "मेरा खाता मिटाएँ",
+    rightsEraseConfirm:
+      "इससे आपका खाता और निजी डेटा स्थायी रूप से हट जाएगा। अनाम धोखाधड़ी-रोकथाम लॉग कानूनन आवश्यक अवधि तक रखे जाते हैं। जारी रखें?",
+    displayNameLabel: "प्रदर्शित नाम",
+    save: "सहेजें",
+    saved: "सहेजा गया।",
+    erased: "आपका खाता और निजी डेटा मिटा दिया गया है।",
+    back: "ScamCheck पर वापस",
   },
 };
 

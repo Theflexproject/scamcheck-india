@@ -26,6 +26,10 @@ import {
   resolveTier,
 } from "@/lib/entitlements";
 import { decideVerdict } from "@/verdict/engine";
+import { db } from "@/db/client";
+import { checks, piiBlobs } from "@/db/schema";
+import { encryptPii } from "@/lib/crypto-pii";
+import { PII_TTL_MINUTES } from "@/lib/consent";
 import type { InputType, Tier } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -135,6 +139,31 @@ export async function POST(request: Request) {
     // 5) Compound the scam DB: log anonymized signals (hashed identifiers only).
     //    Awaited but fault-tolerant — never blocks/breaks the response.
     await logCheckOutcome({ verdict: result.verdict, inputType: type, identifiers: scamIdentifiers });
+
+    // 6) Segregated storage (DPDP): an anonymized `checks` row (no PII) + the raw
+    //    input in the EPHEMERAL, encrypted `pii_blobs` store with a short TTL.
+    //    The retention job purges expired blobs. Best-effort — never fatal.
+    try {
+      const [chk] = await db
+        .insert(checks)
+        .values({
+          inputType: type,
+          tier,
+          verdict: result.verdict,
+          resultSummary: `${result.verdict}: ${result.reasons.length} reason(s)`,
+        })
+        .returning({ id: checks.id });
+      const raw = type === "screenshot" ? body.imageBase64 ?? "" : analyzedText;
+      if (chk && raw) {
+        await db.insert(piiBlobs).values({
+          checkId: chk.id,
+          encryptedPayload: encryptPii(raw),
+          expiresAt: new Date(Date.now() + PII_TTL_MINUTES * 60_000),
+        });
+      }
+    } catch (e) {
+      console.error("[pii] ephemeral store failed:", e);
+    }
 
     return Response.json({
       ...result,

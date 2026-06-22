@@ -6,6 +6,8 @@ import { type Locale, getStrings } from "@/lib/i18n";
 import ResultView, { type CheckResultData } from "@/components/ResultView";
 import ReportForm from "@/components/ReportForm";
 import AccountPanel from "@/components/AccountPanel";
+import ConsentBanner from "@/components/ConsentBanner";
+import Link from "next/link";
 
 interface CheckResponse extends CheckResultData {
   verdict: Verdict;
@@ -139,6 +141,18 @@ export default function Home() {
 
       <AccountPanel locale={locale} />
       <ReportForm locale={locale} />
+
+      <footer className="mt-10 border-t border-gray-200 pt-4 text-xs text-gray-500">
+        <Link href="/privacy" className="underline hover:text-gray-700">
+          {t.dpdp.privacyTitle}
+        </Link>
+        {" · "}
+        <Link href="/grievance" className="underline hover:text-gray-700">
+          {t.dpdp.grievanceTitle}
+        </Link>
+      </footer>
+
+      <ConsentBanner locale={locale} />
     </main>
   );
 }

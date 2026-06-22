@@ -64,6 +64,17 @@ export const paymentProductEnum = pgEnum("payment_product", ["deep_check", "mont
 /** Payment lifecycle. */
 export const paymentStatusEnum = pgEnum("payment_status", ["created", "paid", "failed"]);
 
+/** Grievance lifecycle (DPDP grievance redressal). */
+export const grievanceStatusEnum = pgEnum("grievance_status", ["open", "in_progress", "resolved"]);
+
+/** Personal-data-breach handling lifecycle. */
+export const breachStatusEnum = pgEnum("breach_status", [
+  "detected",
+  "reported_dpbi",
+  "users_notified",
+  "closed",
+]);
+
 // ── checks ───────────────────────────────────────────────────────────────
 // One row per "is this legit?" check. NO raw PII lives here.
 export const checks = pgTable("checks", {
@@ -202,6 +213,67 @@ export const payments = pgTable(
   (t) => [index("payments_razorpay_order_id_idx").on(t.razorpayOrderId)],
 );
 
+// ── profiles ───────────────────────────────────────────────────────────────
+// Minimal correctable user profile (the bit of PII a user can rectify). Keyed
+// by the Supabase auth user id. Deleted on erasure (logs are NOT — see below).
+export const profiles = pgTable("profiles", {
+  userId: uuid("user_id").primaryKey(), // = auth.users.id
+  displayName: text("display_name"),
+  preferredLocale: text("preferred_locale").notNull().default("en"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// ── user_consents ──────────────────────────────────────────────────────────
+// Record of affirmative, itemized consent (DPDP §6). One row per grant; we keep
+// the consent version + the items accepted for audit.
+export const userConsents = pgTable(
+  "user_consents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id"), // null = consent captured before sign-in (client token)
+    consentVersion: text("consent_version").notNull(),
+    locale: text("locale").notNull().default("en"),
+    /** The itemized purposes the user affirmatively accepted. */
+    items: jsonb("items"),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("user_consents_user_id_idx").on(t.userId)],
+);
+
+// ── grievances ─────────────────────────────────────────────────────────────
+// DPDP grievance intake. Resolve within the published window; status tracked.
+export const grievances = pgTable(
+  "grievances",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id"),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    category: text("category").notNull().default("general"),
+    message: text("message").notNull(),
+    status: grievanceStatusEnum("status").notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [index("grievances_status_idx").on(t.status)],
+);
+
+// ── breach_events ──────────────────────────────────────────────────────────
+// Personal-data-breach register. Drives the 72-hour DPBI + user notification.
+export const breachEvents = pgTable("breach_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  detectedAt: timestamp("detected_at", { withTimezone: true }).notNull(),
+  summary: text("summary").notNull(),
+  natureOfData: text("nature_of_data").notNull(),
+  approxAffected: integer("approx_affected").notNull().default(0),
+  mitigation: text("mitigation"),
+  status: breachStatusEnum("status").notNull().default("detected"),
+  reportedDpbiAt: timestamp("reported_dpbi_at", { withTimezone: true }),
+  usersNotifiedAt: timestamp("users_notified_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 // Inferred row types for use across the app.
 export type Check = typeof checks.$inferSelect;
 export type NewCheck = typeof checks.$inferInsert;
@@ -217,5 +289,13 @@ export type Entitlement = typeof entitlements.$inferSelect;
 export type NewEntitlement = typeof entitlements.$inferInsert;
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;
+export type Profile = typeof profiles.$inferSelect;
+export type NewProfile = typeof profiles.$inferInsert;
+export type UserConsent = typeof userConsents.$inferSelect;
+export type NewUserConsent = typeof userConsents.$inferInsert;
+export type Grievance = typeof grievances.$inferSelect;
+export type NewGrievance = typeof grievances.$inferInsert;
+export type BreachEvent = typeof breachEvents.$inferSelect;
+export type NewBreachEvent = typeof breachEvents.$inferInsert;
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type NewAuditLog = typeof auditLogs.$inferInsert;
