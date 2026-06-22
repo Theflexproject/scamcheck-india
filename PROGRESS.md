@@ -9,17 +9,37 @@
 ## 🎯 CURRENT STATUS
 
 - **Project:** ScamCheck India
-- **Current phase:** ✅ Phases 1–8 + **Phase 9 hardening COMPLETE**. ▶️ Next: **Phase 9 launch prep** (lawyer review + deploy).
-- **Overall progress:** Full product, hardened: rate limiting (per-IP + per-user, verification hardest), input/abuse limits + honeypot, error boundaries, structured PII-free logging (Sentry-ready). **122 passing tests.**
-- **Last updated:** 2026-06-22 (session 11) — Built Phase 9 hardening: shared rate limiter on check/report/dispute/payment/grievance; input size caps (400/413) + honeypot bot protection; error.tsx/not-found.tsx + friendlier API errors; structured JSON logger with PII redaction + `captureError` (Sentry-ready). Live-verified: 429 after limits, oversized → 400/413, honeypot silently dropped, no raw input in logs.
+- **Current phase:** ✅ Phases 1–9 (hardening) COMPLETE + **pushed to GitHub**. ▶️ Next: **STAGING deploy to Vercel** (private, test keys).
+- **Overall progress:** Full hardened product, committed + pushed to private GitHub remote. Ready to connect to Vercel for a staging deploy. **122 passing tests.**
+- **Last updated:** 2026-06-22 (session 12) — Deploy prep: confirmed no secrets tracked (only `.env.example`; `app/.env` gitignored); set retention cron to plan-safe daily (`app/vercel.json`); pushed all 18 commits to `https://github.com/Theflexproject/scamcheck-india.git` (branch `main`, private). Deploy checklist produced for the founder. Public launch still gated on KYC + lawyer review.
 
 ## ▶️ NEXT ACTION (start here)
 
-**Phase 9 — Launch prep** (hardening done; these remain — DEPLOY is the next session per the founder):
-1. **Deploy to Vercel** (set all production env/secrets; choose the retention scheduler — Vercel Cron Pro or Supabase pg_cron).
-2. **Lawyer review** (standing blocker) of verdict copy, disclaimers, data/retention policy, the remediation playbook, and the privacy notice draft.
-3. Optional: move the in-memory rate limiter + Sentry to managed services (Upstash/Vercel KV + `@sentry/nextjs`) for multi-instance prod.
-**Done when:** stable, reviewed, deployed.
+**STAGING deploy to Vercel** (private, test keys). Founder steps (see DEPLOY CHECKLIST below):
+1. In Vercel: New Project → import `Theflexproject/scamcheck-india` → **set Root Directory = `app`**.
+2. Add the environment variables (names in the checklist) — TEST keys for staging.
+3. Deploy. Verify `/api/health`, run a check, confirm the daily purge cron is registered.
+4. Keep the project **private / password-protected** until KYC + lawyer review clear it for public launch.
+**Then (before PUBLIC launch):** swap TEST→LIVE keys (Razorpay live + KYC, Validate-VPA activation, Cashfree), set real production secrets, appoint the Grievance Officer, and complete the **lawyer review** (standing blocker).
+
+### 🚀 DEPLOY CHECKLIST (staging)
+**Vercel project:** Root Directory = `app` · Framework = Next.js (auto) · Build `next build` (auto) · Node 20+.
+
+**Environment variables to set in Vercel (names from `.env.example`):**
+- Core: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` (transaction pooler).
+- AI: `LLM_PROVIDER=openai`, `LLM_MODEL=gpt-4o-mini`, `OPENAI_API_KEY` (`ANTHROPIC_API_KEY` only if switching).
+- OCR: `OCRSPACE_API_KEY`.
+- Link checks: `VIRUSTOTAL_API_KEY`, `GOOGLE_SAFE_BROWSING_KEY`, `URLSCAN_API_KEY` (opt: `ABUSECH_AUTH_KEY`, `PHISHTANK_API_KEY`).
+- Payments/India verify: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAYX_LIVE` (leave blank for staging), `CASHFREE_CLIENT_ID`, `CASHFREE_CLIENT_SECRET`.
+- Scam DB / DPDP / security: `SCAMDB_HASH_SECRET`, `PII_ENCRYPTION_KEY` (32 bytes hex-64/base64), `CRON_SECRET`, `ADMIN_SECRET`.
+- Monitoring (optional): `SENTRY_DSN`.
+- App: `APP_BASE_URL` (the Vercel URL), `NODE_ENV=production`.
+
+**Cron:** `app/vercel.json` registers `GET /api/cron/purge` daily 03:00 UTC (Bearer `CRON_SECRET`). For the frequent 60-min PII purge, prefer Supabase **pg_cron** (`docs/dpdp-retention.md`).
+
+**TEST now vs LIVE before public launch:**
+- TEST now (fine for staging): `RAZORPAY_KEY_ID/SECRET` (`rzp_test_*`), `NEXT_PUBLIC_RAZORPAY_KEY_ID`, OpenAI/OCR/link keys.
+- Must be LIVE before public launch: Razorpay **live KYC-activated** keys + `RAZORPAY_WEBHOOK_SECRET` + dashboard webhook; Razorpay **Validate-VPA** activation; `CASHFREE_*` for GSTIN; `RAZORPAYX_LIVE=true` after RazorpayX KYC (bank penny-drop); rotate `SCAMDB_HASH_SECRET`/`PII_ENCRYPTION_KEY`/`CRON_SECRET`/`ADMIN_SECRET` to strong production values; Supabase **SMTP** for magic-link email; appoint the real **Grievance Officer**; **lawyer review** sign-off.
 
 > ⚠️ Pre-launch manual/founder steps accumulated (NOT blockers for code):
 > - Supabase **email/SMTP** for magic-link delivery (8a); Razorpay **Checkout** browser E2E + `RAZORPAY_WEBHOOK_SECRET` + live KYC keys (8a); Razorpay **Validate-VPA** activation + Cashfree keys + `RAZORPAYX_LIVE` (5).
@@ -153,6 +173,7 @@
 
 ## 📌 SESSION LOG (newest first — one line each)
 
+- Session 12 (2026-06-22): Staging deploy prep — verified no secrets tracked (only .env.example; app/.env gitignored), set retention cron to plan-safe daily, pushed all commits to private GitHub remote (Theflexproject/scamcheck-india, branch main). Produced deploy checklist (env var names, cron, TEST-vs-LIVE). Next: founder connects Vercel (Root Directory = app) for staging deploy.
 - Session 11 (2026-06-22): Built Phase 9 hardening — shared rate limiter (per-IP + per-user; verification hardest) across check/report/dispute/payment/grievance; input size caps + honeypot bot protection; error.tsx/not-found.tsx + friendlier errors; structured PII-free logger + Sentry-ready captureError. 10 new tests (122 total). Live-verified 429s, 400/413 size rejects, honeypot drop, no PII in logs. Deploy + lawyer review remain. Next: Phase 9 launch prep (deploy).
 - Session 10 (2026-06-22): Built Phase 8b (DPDP) — bilingual consent banner + privacy/grievance pages, encrypted ephemeral pii_blobs (60-min TTL) wired into /api/check, retention purge cron (≥1yr log floor), data-principal rights (access/correct/erase) + UI, grievance intake, 72-hr breach capability + DPBI/user templates. Migration 0003 applied. 8 new tests (112 total). Live-verified encryption (no plaintext), purge, and auth/secret gating. Phase 8 fully complete. Next: Phase 9 hardening & launch.
 - Session 9 (2026-06-22): Built Phase 8a — Supabase magic-link auth + middleware, free/paid tiers enforced server-side (entitlements table; client tier flag removed), Razorpay orders + signature-verified payments + webhook + /api/me. 10 new tests (104 total). Live-verified order creation (test keys), 401 enforcement, signed-out tier=free/cost-gated. Phase 8b (DPDP) remains. Next: Phase 8b.
